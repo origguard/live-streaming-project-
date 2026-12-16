@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StreamKit Studio — Create New Live Stream (0 €/mois · VPS KVM 2)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #08061a;
+      --sidebar: #0d0a24;
+      --surface: #120e2e;
+      --card: #17123a;
+      --card-hi: #1f194d;
+      --border: #261f58;
+      --border-hi: #3c3282;
+      --accent: #6c5ce7;
+      --accent-hi: #7c6ff7;
+      --accent-soft: rgba(108, 92, 231, 0.16);
+      --text: #f4f3ff;
+      --muted: #a6a2c7;
+      --dim: #6f6a99;
+      --ok: #10b981;
+      --live: #ff4757;
+      --amber: #f59e0b;
+      --font-sans: 'Inter', -apple-system, sans-serif;
+      --font-display: 'Space Grotesk', 'Inter', sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg); color: var(--text); font-family: var(--font-sans);
+      min-height: 100vh; display: flex; overflow-x: hidden;
+    }
+
+    /* SIDEBAR */
+    aside {
+      width: 232px; flex-shrink: 0; background: var(--sidebar);
+      border-right: 1px solid var(--border); display: flex; flex-direction: column;
+      padding: 18px 14px; position: sticky; top: 0; height: 100vh;
+    }
+    .side-brand {
+      display: flex; align-items: center; gap: 10px; padding: 4px 8px 22px;
+      font-family: var(--font-display); font-weight: 700; font-size: 1.05rem;
+    }
+    .side-logo {
+      width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, var(--accent), #a855f7);
+      display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 16px rgba(108,92,231,0.4);
+    }
+    .nav-item {
+      display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 10px;
+      color: var(--muted); font-size: 0.88rem; font-weight: 500; cursor: pointer;
+      border: none; background: transparent; width: 100%; text-align: left; margin-bottom: 4px;
+      transition: all 0.16s;
+    }
+    .nav-item:hover { background: var(--card); color: #fff; }
+    .nav-item.active { background: var(--accent); color: #fff; font-weight: 600; box-shadow: 0 6px 18px rgba(108,92,231,0.35); }
+    .side-footer {
+      margin-top: auto; padding: 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border);
+      font-size: 0.76rem; color: var(--muted);
+    }
+    .side-footer strong { color: var(--ok); display: block; margin-bottom: 3px; font-family: var(--font-mono); }
+
+    /* MAIN */
+    .main-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .topbar {
+      padding: 16px 28px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      background: rgba(13, 10, 36, 0.75); backdrop-filter: blur(10px);
+    }
+    .crumb { font-size: 0.74rem; color: var(--dim); margin-bottom: 2px; }
+    .page-title { font-family: var(--font-display); font-size: 1.35rem; font-weight: 700; }
+    .quota-chip {
+      font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted);
+      padding: 6px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);
+    }
+
+    .content { padding: 22px 28px 40px; flex: 1; max-width: 1400px; width: 100%; }
+
+    /* STEPPER */
+    .stepper-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      margin-bottom: 20px; flex-wrap: wrap;
+    }
+    .stepper { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 300px; }
+    .st-item { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--dim); cursor: pointer; }
+    .st-item.active, .st-item.done { color: #fff; font-weight: 600; }
+    .st-dot {
+      width: 24px; height: 24px; border-radius: 50%; font-family: var(--font-mono); font-size: 0.75rem;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: var(--card); border: 1px solid var(--border-hi); color: var(--muted);
+    }
+    .st-item.active .st-dot { background: var(--accent); border-color: var(--accent-hi); color: #fff; }
+    .st-item.done .st-dot { background: rgba(16, 185, 129, 0.2); border-color: var(--ok); color: var(--ok); }
+    .st-line { flex: 1; height: 1px; background: var(--border); }
+
+    /* BUTTONS */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 9px 16px; border-radius: 9px; font-weight: 600; font-size: 0.85rem;
+      border: 1px solid transparent; cursor: pointer; font-family: var(--font-sans); transition: all 0.16s;
+    }
+    .btn-primary { background: var(--accent); color: #fff; box-shadow: 0 6px 18px rgba(108,92,231,0.32); }
+    .btn-primary:hover { background: var(--accent-hi); transform: translateY(-1px); }
+    .btn-outline { background: var(--surface); color: var(--text); border-color: var(--border-hi); }
+    .btn-outline:hover { border-color: var(--accent); }
+    .btn-live { background: linear-gradient(135deg, #ff4757, #e11d48); color: #fff; box-shadow: 0 6px 20px rgba(255,71,87,0.35); }
+    .btn-sm { padding: 6px 11px; font-size: 0.78rem; }
+
+    /* PANEL */
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 22px; }
+    .panel-title { font-family: var(--font-display); font-size: 1.15rem; font-weight: 700; margin-bottom: 16px; }
+
+    /* STEP 1: STREAM TYPE */
+    .type-grid { display: grid; grid-template-columns: repeat(2, minmax(260px, 380px)); gap: 18px; }
+    .type-card {
+      background: var(--card); border: 1px solid var(--border-hi); border-radius: 14px; padding: 26px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
+      transition: all 0.2s; cursor: pointer;
+    }
+    .type-card:hover, .type-card.selected { border-color: var(--accent-hi); background: var(--card-hi); }
+    .type-card h3 { font-family: var(--font-display); font-size: 1.25rem; margin: 12px 0 6px; }
+    .type-card p { font-size: 0.88rem; color: var(--muted); }
+
+    /* STEP 2: DUAL-PANE PLAYLIST COMPOSER */
+    .dual-pane { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .pane {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px; display: flex; flex-direction: column; min-height: 410px;
+    }
+    .pane-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+    .pane-head h3 { font-size: 0.96rem; font-weight: 700; }
+    .pane-sub { font-size: 0.74rem; color: var(--dim); }
+    .search-inp {
+      width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border-hi);
+      background: #f8fafc; color: #0f172a; font-size: 0.84rem; margin-bottom: 12px; outline: none;
+    }
+    .media-list { flex: 1; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; max-height: 290px; }
+    .media-empty {
+      margin: auto; text-align: center; color: var(--dim); font-size: 0.84rem; padding: 24px;
+    }
+    .media-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 9px; background: var(--surface); border: 1px solid var(--border);
+    }
+    .media-name { font-family: var(--font-mono); font-size: 0.8rem; word-break: break-all; }
+    .media-meta { font-family: var(--font-mono); font-size: 0.7rem; color: var(--dim); }
+    .row-actions { display: flex; gap: 5px; flex-shrink: 0; }
+    .icon-btn {
+      padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border-hi);
+      background: var(--card); color: var(--text); font-family: var(--font-mono); font-size: 0.72rem; cursor: pointer;
+    }
+    .icon-btn:hover { border-color: var(--accent-hi); }
+    .icon-btn.del:hover { border-color: var(--live); color: var(--live); }
+
+    /* URL BAR INLINE */
+    .url-bar {
+      display: none; gap: 8px; margin-bottom: 12px; padding: 10px; border-radius: 9px;
+      background: var(--surface); border: 1px solid var(--accent);
+    }
+    .url-bar.show { display: flex; }
+    .url-bar input {
+      flex: 1; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border-hi);
+      background: var(--bg); color: #fff; font-family: var(--font-mono); font-size: 0.8rem;
+    }
+
+    /* STEP 3: STREAM BUILDER (CANVAS + RIGHT SETTINGS) */
+    .builder-grid { display: grid; grid-template-columns: 1.35fr 0.65fr; gap: 18px; align-items: start; }
+    .canvas-panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px;
+      display: flex; flex-direction: column; align-items: center; min-height: 490px;
+    }
+    .canvas-toolbar {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px;
+    }
+    .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--border-hi); border-radius: 8px; padding: 3px; }
+    .seg button {
+      padding: 6px 12px; border-radius: 6px; border: none; background: transparent;
+      color: var(--muted); font-size: 0.78rem; font-weight: 600; cursor: pointer;
+    }
+    .seg button.active { background: var(--accent); color: #fff; }
+
+    .stage-frame {
+      position: relative; background: radial-gradient(circle at 30% 30%, #241c5e, #0c0924);
+      border: 2px solid var(--accent-hi); border-radius: 6px; overflow: hidden;
+      transition: all 0.25s ease; box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .stage-frame.horiz { width: 100%; max-width: 620px; aspect-ratio: 16 / 9; }
+    .stage-frame.vert { height: 420px; aspect-ratio: 9 / 16; }
+    .stage-placeholder { text-align: center; padding: 18px; color: var(--muted); font-size: 0.82rem; }
+    .stage-logo {
+      position: absolute; top: 14px; right: 14px; height: 11%; max-width: 28%;
+      object-fit: contain; display: none; pointer-events: none;
+    }
+    .stage-banner {
+      position: absolute; bottom: 14px; left: 14px; padding: 6px 12px; border-radius: 4px;
+      background: rgba(0, 0, 0, 0.6); color: #fff; font-family: var(--font-sans);
+      font-weight: 700; font-size: 0.85rem; display: none;
+    }
+
+    /* RIGHT BUILDER SIDEBAR */
+    .builder-side {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px;
+      max-height: 560px; overflow-y: auto;
+    }
+    .sub-tabs { display: flex; gap: 16px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+    .sub-tab {
+      padding: 0 0 10px; border: none; background: transparent; color: var(--dim);
+      font-size: 0.86rem; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent;
+    }
+    .sub-tab.active { color: #fff; border-bottom-color: var(--accent-hi); }
+
+    .dest-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+    .dest-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 9px; background: var(--surface); border: 1px solid var(--border); cursor: pointer;
+    }
+    .dest-item.checked { border-color: var(--accent-hi); background: var(--accent-soft); }
+    .dest-left { display: flex; align-items: center; gap: 10px; }
+    .dest-left input { accent-color: var(--accent); width: 15px; height: 15px; }
+
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 0.78rem; color: var(--muted); font-weight: 600; margin-bottom: 5px; }
+    .field select, .field input[type="text"], .field input[type="password"], .field input[type="url"] {
+      width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border-hi);
+      background: #f8fafc; color: #0f172a; font-family: var(--font-mono); font-size: 0.82rem; outline: none;
+    }
+    .radio-row { display: flex; flex-direction: column; gap: 7px; font-size: 0.82rem; color: var(--muted); margin-bottom: 12px; }
+    .radio-row label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+    .radio-row input { accent-color: var(--accent); }
+
+    /* STREAM KEYS VIEW */
+    .keys-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; margin-top: 18px; }
+    .key-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .plat-badge {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 7px;
+      font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700; width: fit-content;
+      background: var(--accent-soft); color: #c4b5fd; border: 1px solid rgba(108,92,231,0.4);
+    }
+
+    /* MODAL */
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(4, 3, 14, 0.78); backdrop-filter: blur(6px);
+      display: none; align-items: center; justify-content: center; z-index: 80; padding: 16px;
+    }
+    .modal-bg.show { display: flex; }
+    .modal {
+      width: 100%; max-width: 480px; background: var(--surface); border: 1px solid var(--border-hi);
+      border-radius: 16px; padding: 22px; box-shadow: 0 24px 60px rgba(0,0,0,0.7);
+    }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .plat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+    .plat-opt {
+      padding: 9px; border-radius: 8px; border: 1px solid var(--border-hi); background: var(--card);
+      color: var(--muted); font-size: 0.8rem; font-weight: 600; cursor: pointer; text-align: center;
+    }
+    .plat-opt.active { border-color: var(--accent-hi); background: var(--accent-soft); color: #fff; }
+    .info-box {
+      padding: 11px 13px; border-radius: 9px; background: rgba(59, 130, 246, 0.12);
+      border: 1px solid rgba(59, 130, 246, 0.35); font-size: 0.78rem; color: #bfdbfe; margin-bottom: 14px;
+    }
+
+    /* CONSOLE */
+    .console-wrap { margin-top: 20px; background: #070514; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .console-head {
+      padding: 8px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted);
+    }
+    .console { padding: 10px 14px; font-family: var(--font-mono); font-size: 0.74rem; height: 115px; overflow-y: auto; line-height: 1.55; }
+    .log-ok { color: var(--ok); } .log-warn { color: var(--amber); } .log-err { color: var(--live); }
+
+    .toast {
+      position: fixed; right: 20px; bottom: 20px; z-index: 95; padding: 11px 16px; border-radius: 10px;
+      background: var(--card-hi); border: 1px solid var(--accent-hi); color: #fff; font-size: 0.84rem; font-weight: 600;
+      display: none;
+    }
+    .toast.show { display: block; }
+    .hidden { display: none !important; }
+
+    @media (max-width: 1024px) {
+      .dual-pane, .builder-grid, .type-grid { grid-template-columns: 1fr; }
+      aside { width: 72px; padding: 14px 8px; }
+      .side-brand span, .nav-item span, .side-footer { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<aside>
+  <div class="side-brand">
+    <div class="side-logo">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="#fff"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+    </div>
+    <span>StreamKit</span>
+  </div>
+  <button class="nav-item active" data-view="wizard" type="button">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="15" height="10" rx="2"/><path d="M17 10l5-3v10l-5-3"/></svg>
+    <span>Live Streams</span>
+  </button>
+  <button class="nav-item" data-view="keys" type="button">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6M15.5 7.5l3 3"/></svg>
+    <span>Stream Keys</span>
+  </button>
+
+  <div class="side-footer">
+    <strong>HOSTINGER KVM 2 · 0 €/mois</strong>
+    Illimité · Stream-Copy <code>-c copy</code> · Zéro abonnement SaaS.
+  </div>
+</aside>
+
+<div class="main-wrap">
+  <div class="topbar">
+    <div>
+      <div class="crumb" id="crumb">Live Streams &gt; Create New Live Stream</div>
+      <div class="page-title" id="pageTitle">Create New Live Stream</div>
+    </div>
+    <div style="display:flex; align-items:center; gap:10px;">
+      <span class="quota-chip" id="storageChip">0.00 / 80 GB NVMe</span>
+      <span class="quota-chip" id="jobChip" style="color:var(--ok)">PRÊT</span>
+    </div>
+  </div>
+
+  <div class="content">
+    <!-- ==================== VIEW 1: 3-STEP LIVE WIZARD ==================== -->
+    <div id="viewWizard">
+      <div class="stepper-row">
+        <div class="stepper">
+          <div class="st-item active" data-step="1"><span class="st-dot">1</span><span>Stream Type</span></div>
+          <div class="st-line"></div>
+          <div class="st-item" data-step="2"><span class="st-dot">2</span><span>Videos</span></div>
+          <div class="st-line"></div>
+          <div class="st-item" data-step="3"><span class="st-dot">3</span><span>Stream Builder</span></div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-outline" id="btnPrev" type="button">&larr; Previous</button>
+          <button class="btn btn-primary" id="btnNext" type="button">Next &rarr;</button>
+          <button class="btn btn-live hidden" id="btnStartLive" type="button">Start Live Stream</button>
+        </div>
+      </div>
+
+      <!-- STEP 1: STREAM TYPE -->
+      <div id="step1" class="panel">
+        <div class="panel-title">Choisissez le type de diffusion</div>
+        <div class="type-grid">
+          <div class="type-card selected" data-stype="24/7">
+            <div>
+              <svg width="42" height="32" viewBox="0 0 64 40" fill="#fff"><rect x="2" y="4" width="16" height="32" rx="3" fill="none" stroke="#fff" stroke-width="3"/><polygon points="8,14 14,20 8,26"/><rect x="24" y="4" width="16" height="32" rx="3" fill="none" stroke="#fff" stroke-width="3"/><polygon points="30,14 36,20 30,26"/><rect x="46" y="4" width="16" height="32" rx="3" fill="none" stroke="#fff" stroke-width="3"/><polygon points="52,14 58,20 52,26"/></svg>
+              <h3>24/7 Video Loop</h3>
+              <p>Créez une boucle infinie de vos vidéos (<code>loop.ts</code> couture unique) diffusée en ordre séquentiel ou aléatoire sur YouTube &amp; Facebook.</p>
+            </div>
+            <button class="btn btn-primary" style="width:fit-content;" type="button" onclick="goStep(2)">Continue</button>
+          </div>
+          <div class="type-card" data-stype="window">
+            <div>
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+              <h3>Scheduled Broadcast</h3>
+              <p>Diffusez automatiquement sur une plage horaire quotidienne (ex. 06:00–23:00 ou 20:00–02:00) pour optimiser votre quota KVM 2.</p>
+            </div>
+            <button class="btn btn-outline" style="width:fit-content;" type="button" onclick="selectTypeAndGo('window')">Continue</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 2: COMPOSE YOUR PLAYLIST (DUAL PANE) -->
+      <div id="step2" class="panel hidden">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
+          <div class="panel-title" style="margin:0;">Compose your playlist</div>
+          <div style="display:flex; gap:8px;">
+            <input type="file" id="fileInput" accept=".mp4,.mkv,.mov,.avi,.webm,.m4v,.ts,.flv" multiple hidden />
+            <button class="btn btn-primary btn-sm" id="btnUpload" type="button">&uarr; Upload Video</button>
+            <button class="btn btn-outline btn-sm" id="btnToggleUrl" type="button">🔗 Import URL</button>
+          </div>
+        </div>
+
+        <form class="url-bar" id="urlBar">
+          <input type="url" id="urlInput" placeholder="https://exemple.com/video.mp4 ou lien YouTube / Vimeo..." required />
+          <input type="text" id="urlTitle" placeholder="Nom (optionnel)" style="max-width:170px;" />
+          <button class="btn btn-primary btn-sm" type="submit">Importer</button>
+        </form>
+
+        <div id="upBarWrap" class="hidden" style="margin-bottom:12px; padding:10px 12px; border-radius:8px; background:var(--card); border:1px solid var(--accent); font-family:var(--font-mono); font-size:0.78rem;">
+          <span id="upText">Upload...</span>
+        </div>
+
+        <div class="dual-pane">
+          <!-- LEFT: MY VIDEO LIBRARY -->
+          <div class="pane">
+            <div class="pane-head">
+              <div>
+                <h3>My Video Library</h3>
+                <div class="pane-sub">Toutes vos vidéos uploadées ou importées par lien</div>
+              </div>
+              <label style="font-size:0.74rem; color:var(--muted); display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" id="autoAddChk" checked style="accent-color:var(--accent);" />
+                Auto-add to playlist
+              </label>
+            </div>
+            <input type="text" class="search-inp" id="searchLib" placeholder="Search your library..." />
+            <div class="pane-sub" id="libStats" style="margin-bottom:8px;">0 Files</div>
+            <div class="media-list" id="libraryList"></div>
+          </div>
+
+          <!-- RIGHT: LIVE STREAM PLAYLIST -->
+          <div class="pane">
+            <div class="pane-head">
+              <div>
+                <h3>Live Stream Playlist</h3>
+                <div class="pane-sub">Ordre exact de diffusion dans votre boucle <code>loop.ts</code></div>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; font-size:0.76rem; color:var(--muted);">
+                <span>Playback:</span>
+                <select id="playMode" style="padding:4px 8px; border-radius:6px; font-size:0.76rem;">
+                  <option value="sequential">Sequential</option>
+                  <option value="shuffle">Shuffle</option>
+                </select>
+              </div>
+            </div>
+            <input type="text" class="search-inp" id="searchPl" placeholder="Search your playlist..." />
+            <div class="pane-sub" id="plStats" style="margin-bottom:8px;">0 Files</div>
+            <div class="media-list" id="playlistList"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 3: STREAM BUILDER -->
+      <div id="step3" class="panel hidden">
+        <div class="panel-title">Stream Builder</div>
+        <div class="builder-grid">
+          <!-- CANVAS PREVIEW -->
+          <div class="canvas-panel">
+            <div class="canvas-toolbar">
+              <div class="seg">
+                <button type="button" id="btnHoriz" class="active">Horizontal (16:9)</button>
+                <button type="button" id="btnVert">Vertical (9:16)</button>
+              </div>
+              <span class="quota-chip" id="canvasResLabel">1280 × 720 · 30 fps · -c copy</span>
+            </div>
+
+            <div class="stage-frame horiz" id="stageFrame">
+              <div class="stage-placeholder">
+                <div style="font-family:var(--font-display); font-size:1.1rem; color:#fff; margin-bottom:4px;">Aperçu Stream Canvas</div>
+                <div id="stageInfo">24/7 Video Loop · Loudnorm −16.0 LUFS</div>
+              </div>
+              <img id="stageLogo" class="stage-logo" alt="Logo preview" />
+              <div id="stageBanner" class="stage-banner"></div>
+            </div>
+          </div>
+
+          <!-- RIGHT SETTINGS / OVERLAYS PANEL -->
+          <div class="builder-side">
+            <div class="sub-tabs">
+              <button type="button" class="sub-tab active" id="tabSettings">Settings</button>
+              <button type="button" class="sub-tab" id="tabOverlays">Overlays</button>
+            </div>
+
+            <!-- SETTINGS TAB -->
+            <div id="paneSettings">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <span style="font-size:0.82rem; font-weight:600; color:var(--muted);">Stream destinations</span>
+                <span style="font-family:var(--font-mono); font-size:0.74rem; color:var(--dim);" id="destCounter">0 selected</span>
+              </div>
+              <div class="dest-list" id="builderDestList"></div>
+              <button type="button" class="btn btn-outline btn-sm" style="width:100%; margin-bottom:16px;" onclick="openKeyModal()">+ Add stream key</button>
+
+              <div style="font-size:0.9rem; font-weight:700; margin-bottom:8px;">Scheduling options</div>
+              <div class="radio-row">
+                <label><input type="radio" name="schedRadio" value="24/7" checked /> Never end (Keep it running 24/7)</label>
+                <label><input type="radio" name="schedRadio" value="06:00-23:00" /> Daily window (06:00 – 23:00)</label>
+                <label><input type="radio" name="schedRadio" value="20:00-02:00" /> Night window (20:00 – 02:00)</label>
+              </div>
+
+              <div style="font-size:0.9rem; font-weight:700; margin:12px 0 8px;">Advanced settings</div>
+              <div class="field">
+                <label>Resolution</label>
+                <select id="bRes"><option value="720">720p (Recommandé KVM 2)</option><option value="1080">1080p Full HD</option></select>
+              </div>
+              <div class="field">
+                <label>Video Bitrate</label>
+                <select id="bVbit"><option value="2500">2500 kb/s</option><option value="4500">4500 kb/s</option><option value="7000">7000 kb/s</option></select>
+              </div>
+              <div class="field">
+                <label>Video FPS</label>
+                <select id="bFps"><option value="30">30 fps</option><option value="60">60 fps</option></select>
+              </div>
+              <div class="field">
+                <label>Audio Bitrate</label>
+                <select id="bAbit"><option value="160">160k (Standard YT/FB)</option><option value="320">320k Studio</option></select>
+              </div>
+            </div>
+
+            <!-- OVERLAYS TAB -->
+            <div id="paneOverlays" class="hidden">
+              <div class="field">
+                <label>Logo PNG (haut droite · hauteur auto H/10)</label>
+                <input type="file" id="logoFile" accept="image/png" hidden />
+                <button type="button" class="btn btn-outline" style="width:100%;" onclick="document.getElementById('logoFile').click()">Uploader logo.png</button>
+              </div>
+              <div class="field">
+                <label>Bandeau texte bas gauche (BANNER)</label>
+                <input type="text" id="bBanner" placeholder="EN DIRECT 100% — 24/7" />
+              </div>
+              <div class="field">
+                <label>Loudness EBU R128 (2 passes linéaire)</label>
+                <select id="bLoud"><option value="true">Actif (−16.0 LUFS)</option><option value="false">Désactivé</option></select>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== VIEW 2: STREAM KEYS VAULT ==================== -->
+    <div id="viewKeys" class="panel hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div>
+          <div class="panel-title" style="margin-bottom:4px;">Stream Keys Vault (<code>chmod 600</code>)</div>
+          <div style="font-size:0.84rem; color:var(--muted);">Enregistrez vos clés YouTube, Facebook (RTMPS 7h50), Twitch, Kick ou Custom RTMP une seule fois.</div>
+        </div>
+        <button class="btn btn-primary" type="button" onclick="openKeyModal()">+ Add Stream Key</button>
+      </div>
+      <div class="keys-grid" id="keysGrid"></div>
+    </div>
+
+    <!-- LIVE SSE CONSOLE -->
+    <div class="console-wrap">
+      <div class="console-head">
+        <span>CONSOLE RÉGIE TEMPS RÉEL (SSE)</span>
+        <span style="color:var(--ok);">● CONNECTÉ</span>
+      </div>
+      <div class="console" id="consoleBox"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ADD / UPDATE STREAM KEY MODAL -->
+<div class="modal-bg" id="keyModalBg">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 style="font-family:var(--font-display); font-size:1.15rem;">Add / Update Stream Key</h3>
+      <button type="button" class="icon-btn" onclick="closeKeyModal()">✕</button>
+    </div>
+    <div style="font-size:0.8rem; color:var(--muted); margin-bottom:8px;">Where do you want to stream?</div>
+    <div class="plat-grid" id="platGrid">
+      <div class="plat-opt active" data-plat="youtube">YouTube</div>
+      <div class="plat-opt" data-plat="facebook">Facebook</div>
+      <div class="plat-opt" data-plat="twitch">Twitch</div>
+      <div class="plat-opt" data-plat="kick">Kick</div>
+      <div class="plat-opt" data-plat="custom">Custom RTMP</div>
+    </div>
+    <div class="info-box" id="platHint">
+      1. Ouvrez YouTube Studio &rarr; Passer au direct &rarr; Clé de flux permanente.<br/>
+      2. Activez « Démarrage/Arrêt automatiques ».<br/>
+      3. Collez votre clé ci-dessous (stockée en <code>chmod 600</code> sur le VPS).
+    </div>
+    <form id="keyForm">
+      <div class="field hidden" id="customUrlWrap">
+        <label>RTMP / RTMPS Server URL</label>
+        <input type="url" id="mCustomUrl" placeholder="rtmps://server/live/" />
+      </div>
+      <div class="field">
+        <label>Stream key</label>
+        <input type="password" id="mKey" placeholder="xxxx-xxxx-xxxx-xxxx" required autocomplete="off" />
+      </div>
+      <div class="field">
+        <label>Name (ex: Ma chaîne principale, Page Facebook...)</label>
+        <input type="text" id="mName" placeholder="Le secret des millionnaires" required />
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Save Stream Key</button>
+    </form>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  const $ = id => document.getElementById(id);
+  let currentView = 'wizard';
+  let currentStep = 1;
+  let orientation = 'horizontal';
+  let selectedPlat = 'youtube';
+  let appData = { streamKeys: [], state: { media: [], playlist: { mode: 'sequential', items: [] }, hasLogo: false } };
+  let playlistItems = [];
+  let selectedDestIds = new Set();
+
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 3000);
+  }
+  function fmtSize(b) {
+    if (!b) return '0 o';
+    if (b < 1048576) return (b / 1024).toFixed(1) + ' Ko';
+    if (b < 1073741824) return (b / 1048576).toFixed(2) + ' Mo';
+    return (b / 1073741824).toFixed(2) + ' Go';
+  }
+  function appendLog(ts, lvl, msg) {
+    const box = $('consoleBox');
+    const d = document.createElement('div');
+    d.className = lvl === 'ok' ? 'log-ok' : lvl === 'warn' ? 'log-warn' : lvl === 'err' ? 'log-err' : '';
+    d.textContent = `[${ts}] ${msg}`;
+    box.appendChild(d);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  // Sidebar Navigation
+  document.querySelectorAll('.nav-item').forEach(btn => btn.onclick = () => {
+    document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentView = btn.dataset.view;
+    $('viewWizard').classList.toggle('hidden', currentView !== 'wizard');
+    $('viewKeys').classList.toggle('hidden', currentView !== 'keys');
+    $('crumb').textContent = currentView === 'wizard' ? 'Live Streams > Create New Live Stream' : 'Stream Keys';
+    $('pageTitle').textContent = currentView === 'wizard' ? 'Create New Live Stream' : 'Stream Keys';
+  });
+
+  // 3-Step Wizard Navigation
+  function goStep(n) {
+    currentStep = Math.max(1, Math.min(3, n));
+    [1, 2, 3].forEach(i => {
+      $('step' + i).classList.toggle('hidden', i !== currentStep);
+      const item = document.querySelector(`.st-item[data-step="${i}"]`);
+      item.classList.toggle('active', i === currentStep);
+      item.classList.toggle('done', i < currentStep);
+    });
+    $('btnPrev').disabled = currentStep === 1;
+    $('btnNext').classList.toggle('hidden', currentStep === 3);
+    $('btnStartLive').classList.toggle('hidden', currentStep !== 3);
+  }
+  window.goStep = goStep;
+  window.selectTypeAndGo = (type) => {
+    document.querySelectorAll('.type-card').forEach(c => c.classList.toggle('selected', c.dataset.stype === type));
+    if (type === 'window') document.querySelector('input[name="schedRadio"][value="06:00-23:00"]').checked = true;
+    goStep(2);
+  };
+  document.querySelectorAll('.st-item').forEach(el => el.onclick = () => goStep(Number(el.dataset.step)));
+  $('btnPrev').onclick = () => goStep(currentStep - 1);
+  $('btnNext').onclick = () => goStep(currentStep + 1);
+
+  // Canvas Orientation & Preview
+  function updateCanvasLabel() {
+    const r = $('bRes').value;
+    const dims = orientation === 'vertical' ? (r === '1080' ? '1080 × 1920' : '720 × 1280') : (r === '1080' ? '1920 × 1080' : '1280 × 720');
+    $('canvasResLabel').textContent = `${dims} · ${$('bFps').value} fps · ${$('bVbit').value}k`;
+  }
+  $('btnHoriz').onclick = () => {
+    orientation = 'horizontal'; $('btnHoriz').classList.add('active'); $('btnVert').classList.remove('active');
+    $('stageFrame').className = 'stage-frame horiz'; updateCanvasLabel();
+  };
+  $('btnVert').onclick = () => {
+    orientation = 'vertical'; $('btnVert').classList.add('active'); $('btnHoriz').classList.remove('active');
+    $('stageFrame').className = 'stage-frame vert'; updateCanvasLabel();
+  };
+  $('bRes').onchange = updateCanvasLabel; $('bFps').onchange = updateCanvasLabel; $('bVbit').onchange = updateCanvasLabel;
+
+  // Settings / Overlays Sub-tabs
+  $('tabSettings').onclick = () => {
+    $('tabSettings').classList.add('active'); $('tabOverlays').classList.remove('active');
+    $('paneSettings').classList.remove('hidden'); $('paneOverlays').classList.add('hidden');
+  };
+  $('tabOverlays').onclick = () => {
+    $('tabOverlays').classList.add('active'); $('tabSettings').classList.remove('active');
+    $('paneOverlays').classList.remove('hidden'); $('paneSettings').classList.add('hidden');
+  };
+  $('bBanner').oninput = e => {
+    const v = e.target.value.trim();
+    $('stageBanner').textContent = v;
+    $('stageBanner').style.display = v ? 'block' : 'none';
+  };
+
+  // Stream Key Modal
+  const hints = {
+    youtube: '1. Ouvrez YouTube Studio → Passer au direct → Clé de flux permanente.<br/>2. Activez « Démarrage/Arrêt automatiques ».<br/>3. Collez votre clé ci-dessous (chmod 600).',
+    facebook: '1. Ouvrez Facebook Live Producer (Page) → Utiliser une clé de stream persistante.<br/>2. RTMPS :443 + cycle propre 7h50 configurés automatiquement.',
+    twitch: 'Collez votre Primary Stream Key depuis Twitch Creator Dashboard → Stream.',
+    kick: 'Collez votre Stream Key depuis Kick Creator Dashboard → Settings → Stream Key.',
+    custom: 'Renseignez l\'URL RTMP/RTMPS de votre serveur ainsi que la clé de flux.',
+  };
+  window.openKeyModal = () => $('keyModalBg').classList.add('show');
+  window.closeKeyModal = () => $('keyModalBg').classList.remove('show');
+  document.querySelectorAll('.plat-opt').forEach(opt => opt.onclick = () => {
+    document.querySelectorAll('.plat-opt').forEach(o => o.classList.remove('active'));
+    opt.classList.add('active'); selectedPlat = opt.dataset.plat;
+    $('platHint').innerHTML = hints[selectedPlat];
+    $('customUrlWrap').classList.toggle('hidden', selectedPlat !== 'custom');
+  });
+  $('keyForm').onsubmit = async e => {
+    e.preventDefault();
+    const res = await fetch('/api/stream-keys', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        platform: selectedPlat,
+        streamKey: $('mKey').value.trim(),
+        name: $('mName').value.trim(),
+        customUrl: $('mCustomUrl').value.trim(),
+      }),
+    });
+    const d = await res.json();
+    if (res.ok) {
+      $('mKey').value = ''; $('mName').value = ''; $('mCustomUrl').value = '';
+      closeKeyModal(); toast('Stream Key enregistrée (chmod 600) ✓'); refresh();
+    } else toast(d.error || 'Erreur');
+  };
+
+  // Upload & URL Import
+  $('btnUpload').onclick = () => $('fileInput').click();
+  $('btnToggleUrl').onclick = () => $('urlBar').classList.toggle('show');
+  $('fileInput').onchange = async e => {
+    for (const file of Array.from(e.target.files)) {
+      await new Promise(resolve => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `/api/upload?channel=ch1&filename=${encodeURIComponent(file.name)}`);
+        $('upBarWrap').classList.remove('hidden');
+        xhr.upload.onprogress = ev => {
+          if (ev.lengthComputable) $('upText').textContent = `Upload ${file.name} : ${Math.round((ev.loaded / ev.total) * 100)} %`;
+        };
+        xhr.onload = () => {
+          if (xhr.status < 300) {
+            const resp = JSON.parse(xhr.responseText);
+            if ($('autoAddChk').checked && !playlistItems.includes(resp.filename)) {
+              playlistItems.push(resp.filename);
+              savePlaylist();
+            }
+            toast(`Uploadé : ${resp.filename}`);
+          }
+          resolve();
+        };
+        xhr.onerror = () => resolve();
+        xhr.send(file);
+      });
+    }
+    $('upBarWrap').classList.add('hidden');
+    e.target.value = '';
+    refresh();
+  };
+
+  $('urlBar').onsubmit = async e => {
+    e.preventDefault();
+    const res = await fetch('/api/ingest-url', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel: 'ch1', url: $('urlInput').value.trim(), title: $('urlTitle').value.trim() }),
+    });
+    const d = await res.json();
+    toast(res.ok ? (d.message || 'Import lancé') : (d.error || 'URL refusée'));
+    if (res.ok) { $('urlInput').value = ''; $('urlTitle').value = ''; $('urlBar').classList.remove('show'); }
+  };
+
+  $('logoFile').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    const res = await fetch('/api/upload-logo?channel=ch1', { method: 'POST', body: f });
+    if (res.ok) { toast('Logo PNG mis à jour ✓'); refresh(); }
+    e.target.value = '';
+  };
+
+  async function savePlaylist() {
+    await fetch('/api/playlist', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel: 'ch1', mode: $('playMode').value, items: playlistItems }),
+    });
+  }
+  $('playMode').onchange = savePlaylist;
+
+  // Start Live Stream
+  $('btnStartLive').onclick = async () => {
+    const sched = document.querySelector('input[name="schedRadio"]:checked').value;
+    const res = await fetch('/api/launch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channel: 'ch1',
+        orientation,
+        resolution: $('bRes').value,
+        vbitrate: Number($('bVbit').value),
+        abitrate: Number($('bAbit').value),
+        fps: Number($('bFps').value),
+        schedule: sched,
+        loudnorm: $('bLoud').value === 'true',
+        banner: $('bBanner').value.trim(),
+        destinationIds: Array.from(selectedDestIds),
+      }),
+    });
+    const d = await res.json();
+    toast(res.ok ? `Pipeline lancé (${d.destinations} destination(s)) ✓` : (d.error || 'Erreur'));
+  };
+
+  // Renderers
+  function renderMedia() {
+    const qL = $('searchLib').value.toLowerCase();
+    const qP = $('searchPl').value.toLowerCase();
+    const media = appData.state.media || [];
+    const filteredLib = media.filter(m => m.name.toLowerCase().includes(qL));
+    $('libStats').textContent = `${media.length} File(s)`;
+    const libEl = $('libraryList');
+    if (!filteredLib.length) {
+      libEl.innerHTML = '<div class="media-empty">Looks empty here...<br/>Cliquez sur <strong>Upload Video</strong> ou <strong>Import URL</strong>.</div>';
+    } else {
+      libEl.innerHTML = '';
+      for (const m of filteredLib) {
+        const row = document.createElement('div');
+        row.className = 'media-row';
+        row.innerHTML = `<div><div class="media-name"></div><div class="media-meta">${fmtSize(m.size)} · ${m.ready ? 'normalisée' : 'incoming'}</div></div><div class="row-actions"><button class="icon-btn add" type="button">+ Playlist</button><button class="icon-btn del" type="button">✕</button></div>`;
+        row.querySelector('.media-name').textContent = m.name;
+        row.querySelector('.add').onclick = () => { if (!playlistItems.includes(m.name)) { playlistItems.push(m.name); savePlaylist(); renderMedia(); } };
+        row.querySelector('.del').onclick = async () => {
+          await fetch(`/api/file?channel=ch1&bucket=${m.bucket}&name=${encodeURIComponent(m.name)}`, { method: 'DELETE' });
+          playlistItems = playlistItems.filter(x => x !== m.name); savePlaylist(); refresh();
+        };
+        libEl.appendChild(row);
+      }
+    }
+
+    const filteredPl = playlistItems.filter(n => n.toLowerCase().includes(qP));
+    $('plStats').textContent = `${playlistItems.length} File(s)`;
+    const plEl = $('playlistList');
+    if (!filteredPl.length) {
+      plEl.innerHTML = '<div class="media-empty">Ajoutez des vidéos depuis votre bibliothèque à gauche.</div>';
+    } else {
+      plEl.innerHTML = '';
+      filteredPl.forEach((name, idx) => {
+        const row = document.createElement('div');
+        row.className = 'media-row';
+        row.innerHTML = `<div class="media-name">${idx + 1}. </div><div class="row-actions"><button class="icon-btn up" type="button">↑</button><button class="icon-btn dn" type="button">↓</button><button class="icon-btn del" type="button">✕</button></div>`;
+        row.querySelector('.media-name').appendChild(document.createTextNode(name));
+        row.querySelector('.up').onclick = () => { if (idx > 0) { [playlistItems[idx - 1], playlistItems[idx]] = [playlistItems[idx], playlistItems[idx - 1]]; savePlaylist(); renderMedia(); } };
+        row.querySelector('.dn').onclick = () => { if (idx < playlistItems.length - 1) { [playlistItems[idx + 1], playlistItems[idx]] = [playlistItems[idx], playlistItems[idx + 1]]; savePlaylist(); renderMedia(); } };
+        row.querySelector('.del').onclick = () => { playlistItems.splice(idx, 1); savePlaylist(); renderMedia(); };
+        plEl.appendChild(row);
+      });
+    }
+  }
+  $('searchLib').oninput = renderMedia; $('searchPl').oninput = renderMedia;
+
+  function renderKeys() {
+    const keys = appData.streamKeys || [];
+    // Keys View Grid
+    const grid = $('keysGrid');
+    if (!keys.length) {
+      grid.innerHTML = '<div class="media-empty" style="grid-column:1/-1;">Aucune Stream Key enregistrée. Cliquez sur <strong>+ Add Stream Key</strong> pour connecter YouTube ou Facebook.</div>';
+    } else {
+      grid.innerHTML = '';
+      for (const k of keys) {
+        const card = document.createElement('div');
+        card.className = 'key-card';
+        card.innerHTML = `<span class="plat-badge">${k.platform.toUpperCase()}</span><div style="font-weight:700; font-size:0.95rem;"></div><div style="font-family:var(--font-mono); font-size:0.74rem; color:var(--dim);">${k.maskedKey} · ${new Date(k.createdAt).toLocaleDateString()}</div><div style="display:flex; gap:8px; margin-top:4px;"><button class="icon-btn del" type="button">Supprimer</button></div>`;
+        card.querySelector('div').textContent = k.name;
+        card.querySelector('.del').onclick = async () => {
+          await fetch(`/api/stream-keys?id=${encodeURIComponent(k.id)}`, { method: 'DELETE' });
+          selectedDestIds.delete(k.id); refresh();
+        };
+        grid.appendChild(card);
+      }
+    }
+
+    // Builder Destination Checkboxes
+    const dList = $('builderDestList');
+    if (!keys.length) {
+      dList.innerHTML = '<div style="font-size:0.78rem; color:var(--dim); padding:8px;">Ajoutez au moins une clé YouTube ou Facebook ci-dessous.</div>';
+    } else {
+      dList.innerHTML = '';
+      for (const k of keys) {
+        const checked = selectedDestIds.has(k.id);
+        const item = document.createElement('label');
+        item.className = 'dest-item' + (checked ? ' checked' : '');
+        item.innerHTML = `<div class="dest-left"><input type="checkbox" ${checked ? 'checked' : ''} /><div><div style="font-size:0.84rem; font-weight:600;"></div><div style="font-size:0.72rem; color:var(--dim);">${k.platform.toUpperCase()} · ${k.maskedKey}</div></div></div>`;
+        item.querySelector('div > div').textContent = k.name;
+        item.querySelector('input').onchange = e => {
+          if (e.target.checked) selectedDestIds.add(k.id); else selectedDestIds.delete(k.id);
+          renderKeys();
+        };
+        dList.appendChild(item);
+      }
+    }
+    $('destCounter').textContent = `${selectedDestIds.size}/${keys.length}`;
+  }
+
+  async function refresh() {
+    const res = await fetch('/api/state?channel=ch1');
+    appData = await res.json();
+    const st = appData.state;
+    const usedGb = (st.storageUsedBytes / (1024 ** 3)).toFixed(2);
+    $('storageChip').textContent = `${usedGb} / 80 GB NVMe`;
+    $('jobChip').textContent = appData.activeJob ? `EN COURS : ${appData.activeJob}` : 'PRÊT';
+    $('jobChip').style.color = appData.activeJob ? 'var(--amber)' : 'var(--ok)';
+
+    if (!playlistItems.length && st.playlist && st.playlist.items) {
+      playlistItems = [...st.playlist.items];
+    }
+    if (st.hasLogo) {
+      $('stageLogo').src = `/api/logo?channel=ch1&t=${Date.now()}`;
+      $('stageLogo').style.display = 'block';
+    } else {
+      $('stageLogo').style.display = 'none';
+    }
+    renderMedia();
+    renderKeys();
+    updateCanvasLabel();
+  }
+
+  const es = new EventSource('/api/events');
+  es.addEventListener('init', e => {
+    const d = JSON.parse(e.data);
+    (d.recentLogs || []).forEach(l => appendLog(l.ts, l.data.level, l.data.msg));
+    if (!d.recentLogs || !d.recentLogs.length) appendLog(new Date().toISOString().slice(11, 19), 'ok', 'StreamKit Studio v3.0 prêt — 0 €/mois sur votre VPS KVM 2.');
+  });
+  es.addEventListener('log', e => { const l = JSON.parse(e.data); appendLog(l.ts, l.data.level, l.data.msg); });
+  es.addEventListener('refresh', () => refresh());
+  es.addEventListener('job', () => refresh());
+
+  refresh();
+</script>
+</body>
+</html>

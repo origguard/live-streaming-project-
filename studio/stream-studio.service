@@ -1,0 +1,24 @@
+[Unit]
+Description=StreamKit Studio v3.0 — Interface Web d'Ingestion & Live Builder (localhost)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Environment=STUDIO_HOST=127.0.0.1
+Environment=STUDIO_PORT=4174
+Environment=STREAM_DIR=/var/lib/stream
+Environment=CONF_DIR=/etc/stream
+Environment=KIT_DIR=/opt/stream
+# Optionnel si exposé derrière un reverse proxy HTTPS (Caddy/Nginx) :
+# Environment=STUDIO_TOKEN=CHANGER_PAR_UN_TOKEN_LONG_ALEATOIRE
+ExecStart=/usr/bin/node /opt/stream/studio/server.mjs
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

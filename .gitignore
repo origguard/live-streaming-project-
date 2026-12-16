@@ -1,6 +1,7 @@
 # Secrets (ne jamais commiter de vraies clés RTMP/RTMPS ou Telegram)
 *.env
 !*.env.example
+studio/data/
 
 # Archives de déploiement (générées par verify-and-pack.mjs / CI, non versionnées)
 stream-kit-*.tar.gz
