@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StreamKit v2.2 — Diffusion Live 24/7 Zero-Transcode pour VPS KVM 2</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #06080d;
+      --bg-elev: #0c1018;
+      --panel: #111724;
+      --panel-hover: #161e2f;
+      --border: #1e293b;
+      --border-strong: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --dim: #64748b;
+      --live: #ff3b4e;
+      --live-glow: rgba(255, 59, 78, 0.25);
+      --ok: #10b981;
+      --ok-glow: rgba(16, 185, 129, 0.18);
+      --amber: #f59e0b;
+      --cyan: #38bdf8;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-display: 'Space Grotesk', 'Inter', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+      background-image:
+        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(255, 59, 78, 0.09), transparent 60%),
+        radial-gradient(ellipse 60% 40% at 85% 20%, rgba(56, 189, 248, 0.06), transparent 55%),
+        linear-gradient(rgba(30, 41, 59, 0.18) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(30, 41, 59, 0.18) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+      background-position: 0 0, 0 0, -1px -1px, -1px -1px;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    .container { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+
+    /* NAV */
+    nav {
+      position: sticky; top: 0; z-index: 50;
+      backdrop-filter: blur(14px);
+      background: rgba(6, 8, 13, 0.82);
+      border-bottom: 1px solid rgba(30, 41, 59, 0.8);
+    }
+    .nav-inner {
+      height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 20px;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 12px;
+      font-family: var(--font-display); font-weight: 700; font-size: 1.05rem; letter-spacing: -0.02em;
+    }
+    .brand-dot {
+      width: 10px; height: 10px; border-radius: 50%; background: var(--live);
+      box-shadow: 0 0 12px var(--live);
+      animation: pulse 2s infinite;
+    }
+    .brand-tag {
+      font-family: var(--font-mono); font-size: 0.7rem; font-weight: 600;
+      padding: 2px 7px; border-radius: 4px;
+      background: rgba(16, 185, 129, 0.12); color: var(--ok); border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+    .nav-links { display: flex; align-items: center; gap: 26px; font-size: 0.9rem; color: var(--muted); }
+    .nav-links a:hover { color: var(--text); }
+    .nav-cta {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 8px 16px; border-radius: 8px; font-size: 0.85rem; font-weight: 600;
+      background: var(--panel); border: 1px solid var(--border-strong); color: var(--text);
+      transition: all 0.2s;
+    }
+    .nav-cta:hover { background: var(--panel-hover); border-color: var(--cyan); }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.88); }
+    }
+
+    /* HERO */
+    .hero { padding: 72px 0 64px; }
+    .hero-grid {
+      display: grid; grid-template-columns: 1.08fr 0.92fr; gap: 44px; align-items: center;
+    }
+    .tally-pill {
+      display: inline-flex; align-items: center; gap: 10px;
+      padding: 6px 14px; border-radius: 999px; margin-bottom: 22px;
+      background: rgba(255, 59, 78, 0.08); border: 1px solid rgba(255, 59, 78, 0.3);
+      font-family: var(--font-mono); font-size: 0.76rem; color: #fda4af; letter-spacing: 0.03em;
+    }
+    .tally-pill .led {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--live);
+      box-shadow: 0 0 10px var(--live); animation: pulse 1.6s infinite;
+    }
+    h1 {
+      font-family: var(--font-display); font-size: clamp(2.35rem, 4.4vw, 3.6rem);
+      line-height: 1.08; letter-spacing: -0.035em; font-weight: 700; margin-bottom: 20px;
+    }
+    .accent-grad {
+      background: linear-gradient(95deg, #ffffff 10%, #38bdf8 55%, #10b981 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .hero-sub {
+      font-size: 1.08rem; color: var(--muted); max-width: 560px; margin-bottom: 30px;
+    }
+    .hero-sub strong { color: var(--text); font-weight: 600; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 32px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 10px;
+      padding: 13px 22px; border-radius: 10px; font-weight: 600; font-size: 0.95rem;
+      cursor: pointer; border: none; transition: all 0.2s; font-family: var(--font-sans);
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #ff3b4e, #e11d48);
+      color: #fff; box-shadow: 0 8px 28px rgba(255, 59, 78, 0.32);
+    }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 12px 34px rgba(255, 59, 78, 0.45); }
+    .btn-secondary {
+      background: var(--panel); color: var(--text); border: 1px solid var(--border-strong);
+    }
+    .btn-secondary:hover { background: var(--panel-hover); border-color: var(--cyan); }
+
+    .hero-kpis {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px;
+      padding-top: 22px; border-top: 1px solid var(--border);
+    }
+    .kpi-val {
+      font-family: var(--font-mono); font-size: 1.35rem; font-weight: 700; color: var(--text);
+    }
+    .kpi-lbl { font-size: 0.78rem; color: var(--dim); margin-top: 2px; }
+
+    /* BROADCAST MONITOR RACK */
+    .rack {
+      background: var(--bg-elev);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+    }
+    .rack-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 16px; background: #0a0e16; border-bottom: 1px solid var(--border);
+      font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted);
+    }
+    .rack-mode-toggle {
+      display: inline-flex; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 6px; padding: 2px; gap: 2px;
+    }
+    .mode-btn {
+      font-family: var(--font-mono); font-size: 0.68rem; font-weight: 600;
+      padding: 4px 9px; border-radius: 4px; border: none; cursor: pointer;
+      background: transparent; color: var(--dim); transition: all 0.2s;
+    }
+    .mode-btn.active { background: var(--ok); color: #04130c; }
+    .mode-btn.obs.active { background: var(--live); color: #fff; }
+
+    .rack-body { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+    .stream-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 14px; border-radius: 10px;
+      background: var(--panel); border: 1px solid var(--border);
+    }
+    .stream-left { display: flex; align-items: center; gap: 12px; }
+    .status-badge {
+      font-family: var(--font-mono); font-size: 0.7rem; font-weight: 700;
+      padding: 3px 8px; border-radius: 5px;
+      background: var(--ok-glow); color: var(--ok); border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+    .status-badge.warn {
+      background: var(--live-glow); color: #fda4af; border-color: rgba(255, 59, 78, 0.4);
+    }
+    .stream-name { font-family: var(--font-mono); font-size: 0.85rem; font-weight: 600; }
+    .stream-meta { font-family: var(--font-mono); font-size: 0.72rem; color: var(--dim); }
+    .stream-right { text-align: right; font-family: var(--font-mono); font-size: 0.78rem; color: var(--cyan); }
+
+    .telemetry-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .tel-card {
+      padding: 13px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--border);
+    }
+    .tel-head {
+      display: flex; justify-content: space-between; font-family: var(--font-mono);
+      font-size: 0.72rem; color: var(--muted); margin-bottom: 8px;
+    }
+    .tel-val { font-family: var(--font-mono); font-size: 1.3rem; font-weight: 700; }
+    .bar-track {
+      height: 6px; border-radius: 99px; background: #1e293b; overflow: hidden; margin-top: 8px;
+    }
+    .bar-fill { height: 100%; border-radius: 99px; transition: width 0.5s ease, background 0.3s; }
+
+    /* LUFS METER */
+    .lufs-card {
+      padding: 13px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--border);
+    }
+    .vu-bars { display: flex; align-items: flex-end; gap: 3px; height: 28px; margin-top: 8px; }
+    .vu-bar {
+      flex: 1; border-radius: 2px; background: var(--ok); opacity: 0.85;
+      transition: height 0.18s ease;
+    }
+
+    /* SECTIONS */
+    section { padding: 72px 0; }
+    .sec-eyebrow {
+      font-family: var(--font-mono); font-size: 0.75rem; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.12em; color: var(--cyan); margin-bottom: 10px;
+    }
+    .sec-title {
+      font-family: var(--font-display); font-size: clamp(1.75rem, 3vw, 2.45rem);
+      font-weight: 700; letter-spacing: -0.03em; margin-bottom: 14px;
+    }
+    .sec-desc { color: var(--muted); max-width: 640px; margin-bottom: 38px; font-size: 1rem; }
+
+    /* CALCULATOR */
+    .calc-wrap {
+      display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 28px;
+      background: var(--bg-elev); border: 1px solid var(--border-strong);
+      border-radius: 18px; padding: 28px;
+    }
+    .ctrl-group { margin-bottom: 22px; }
+    .ctrl-label {
+      display: flex; justify-content: space-between; font-size: 0.88rem;
+      font-weight: 600; margin-bottom: 10px;
+    }
+    .ctrl-label span.val { font-family: var(--font-mono); color: var(--cyan); }
+    .seg-group { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .seg-group.three { grid-template-columns: repeat(3, 1fr); }
+    .seg-btn {
+      padding: 10px 12px; border-radius: 8px; background: var(--panel);
+      border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+      font-family: var(--font-mono); font-size: 0.8rem; font-weight: 600; transition: all 0.18s;
+    }
+    .seg-btn.active {
+      background: rgba(56, 189, 248, 0.12); color: #fff; border-color: var(--cyan);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.3);
+    }
+    input[type="range"] {
+      width: 100%; accent-color: var(--cyan); cursor: pointer; height: 6px;
+    }
+
+    .calc-output {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 22px; display: flex; flex-direction: column; justify-content: space-between; gap: 18px;
+    }
+    .quota-header { display: flex; justify-content: space-between; align-items: baseline; }
+    .quota-big { font-family: var(--font-mono); font-size: 2.2rem; font-weight: 700; }
+    .quota-badge {
+      font-family: var(--font-mono); font-size: 0.74rem; font-weight: 700;
+      padding: 4px 10px; border-radius: 99px;
+    }
+    .quota-badge.safe { background: var(--ok-glow); color: var(--ok); }
+    .quota-badge.warn { background: rgba(245, 158, 11, 0.18); color: var(--amber); }
+    .quota-badge.danger { background: var(--live-glow); color: #fda4af; }
+    .calc-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .cm-box {
+      padding: 12px; border-radius: 10px; background: var(--bg-elev); border: 1px solid var(--border);
+    }
+    .cm-k { font-size: 0.74rem; color: var(--dim); font-family: var(--font-mono); }
+    .cm-v { font-size: 1.15rem; font-weight: 700; font-family: var(--font-mono); margin-top: 4px; }
+
+    /* PIPELINE */
+    .pipeline-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    .pipe-step {
+      position: relative; background: var(--bg-elev); border: 1px solid var(--border);
+      border-radius: 14px; padding: 22px 20px; transition: border-color 0.2s, transform 0.2s;
+    }
+    .pipe-step:hover { border-color: var(--cyan); transform: translateY(-2px); }
+    .pipe-num {
+      font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700;
+      color: var(--cyan); margin-bottom: 10px;
+    }
+    .pipe-step h3 { font-family: var(--font-display); font-size: 1.05rem; margin-bottom: 8px; }
+    .pipe-step p { font-size: 0.86rem; color: var(--muted); }
+    .pipe-code {
+      display: inline-block; margin-top: 12px; font-family: var(--font-mono); font-size: 0.72rem;
+      padding: 3px 8px; border-radius: 5px; background: var(--panel); color: #cbd5e1;
+      border: 1px solid var(--border);
+    }
+
+    /* FEATURES */
+    .feat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .feat-card {
+      background: var(--bg-elev); border: 1px solid var(--border);
+      border-radius: 14px; padding: 24px; transition: border-color 0.2s;
+    }
+    .feat-card:hover { border-color: var(--border-strong); }
+    .feat-icon {
+      width: 38px; height: 38px; border-radius: 9px; margin-bottom: 14px;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.25); color: var(--cyan);
+    }
+    .feat-card h3 { font-family: var(--font-display); font-size: 1.06rem; margin-bottom: 8px; }
+    .feat-card p { font-size: 0.88rem; color: var(--muted); }
+
+    /* TERMINAL QUICKSTART */
+    .term-box {
+      background: #080b12; border: 1px solid var(--border-strong); border-radius: 16px; overflow: hidden;
+    }
+    .term-tabs {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px; background: #0d121d; border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 10px;
+    }
+    .tab-list { display: flex; gap: 6px; }
+    .tab-btn {
+      font-family: var(--font-mono); font-size: 0.78rem; padding: 6px 12px; border-radius: 6px;
+      border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer;
+    }
+    .tab-btn.active { background: var(--panel); color: var(--text); border-color: var(--border-strong); }
+    .copy-btn {
+      font-family: var(--font-mono); font-size: 0.75rem; font-weight: 600;
+      padding: 6px 12px; border-radius: 6px; cursor: pointer;
+      background: rgba(16, 185, 129, 0.12); color: var(--ok); border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+    .copy-btn:hover { background: rgba(16, 185, 129, 0.22); }
+    pre.term-code {
+      padding: 22px; font-family: var(--font-mono); font-size: 0.84rem;
+      line-height: 1.7; color: #e2e8f0; overflow-x: auto;
+    }
+    .c-dim { color: #64748b; }
+    .c-cmd { color: #38bdf8; }
+    .c-str { color: #34d399; }
+
+    /* PROOF STRIP */
+    .proof-strip {
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px;
+      padding: 22px; border-radius: 14px; background: var(--bg-elev); border: 1px solid var(--border);
+      text-align: center;
+    }
+    .proof-num { font-family: var(--font-mono); font-size: 1.3rem; font-weight: 700; color: var(--ok); }
+    .proof-lbl { font-size: 0.76rem; color: var(--muted); margin-top: 4px; }
+
+    /* FOOTER */
+    footer {
+      border-top: 1px solid var(--border); padding: 36px 0; color: var(--dim); font-size: 0.85rem;
+    }
+    .footer-inner { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; }
+
+    @media (max-width: 960px) {
+      .hero-grid, .calc-wrap { grid-template-columns: 1fr; }
+      .pipeline-grid { grid-template-columns: repeat(2, 1fr); }
+      .feat-grid { grid-template-columns: repeat(2, 1fr); }
+      .proof-strip { grid-template-columns: repeat(2, 1fr); }
+      .nav-links { display: none; }
+    }
+    @media (max-width: 600px) {
+      .pipeline-grid, .feat-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<nav>
+  <div class="container nav-inner">
+    <a href="#" class="brand">
+      <span class="brand-dot"></span>
+      <span>StreamKit</span>
+      <span class="brand-tag">v2.2 · 75/75 CI</span>
+    </a>
+    <div class="nav-links">
+      <a href="#simulateur">Simulateur KVM 2</a>
+      <a href="#pipeline">Architecture</a>
+      <a href="#fonctionnalites">Fonctionnalités</a>
+      <a href="#deployer">Déployer</a>
+    </div>
+    <a class="nav-cta" href="https://github.com/origguard/live-streaming-project-" target="_blank" rel="noopener">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-1.93c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.76 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.59.23 2.76.11 3.05.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+      GitHub
+    </a>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="container hero-grid">
+    <div>
+      <div class="tally-pill">
+        <span class="led"></span>
+        <span>ON AIR · ZERO-TRANSCODE · HOSTINGER KVM 2 READY</span>
+      </div>
+      <h1>Diffusez en boucle 24/7 sur <span class="accent-grad">YouTube &amp; Facebook</span>. Sans GPU. Sans OBS.</h1>
+      <p class="hero-sub">
+        Encodez vos vidéos <strong>une seule fois</strong> (loudness 2 passes −16,0 LUFS, logo &amp; bandeau incrustés), puis diffusez à l'infini en <strong>stream-copy (<code>-c copy</code>)</strong> via une boucle <code>loop.ts</code> à couture unique — moins de <strong>5 % CPU</strong> sur un VPS à 2 vCPU.
+      </p>
+      <div class="hero-actions">
+        <a href="#deployer" class="btn btn-primary">
+          Déployer en 2 commandes
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+        </a>
+        <a href="#simulateur" class="btn btn-secondary">Simulateur KVM 2</a>
+      </div>
+      <div class="hero-kpis">
+        <div>
+          <div class="kpi-val">&lt; 5 %</div>
+          <div class="kpi-lbl">CPU par flux (2 vCPU)</div>
+        </div>
+        <div>
+          <div class="kpi-val">−16.0 LUFS</div>
+          <div class="kpi-lbl">Loudnorm 2 passes linéaire</div>
+        </div>
+        <div>
+          <div class="kpi-val">75 / 75</div>
+          <div class="kpi-lbl">Tests CI Ubuntu + ShellCheck</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LIVE TELEMETRY RACK -->
+    <div class="rack" aria-label="Moniteur de diffusion en direct">
+      <div class="rack-head">
+        <span>REGIE // vps-kvm2-paris</span>
+        <div class="rack-mode-toggle">
+          <button class="mode-btn active" id="btnModeKit" type="button">StreamKit (-c copy)</button>
+          <button class="mode-btn obs" id="btnModeObs" type="button">OBS Headless</button>
+        </div>
+      </div>
+      <div class="rack-body">
+        <div class="stream-row">
+          <div class="stream-left">
+            <span class="status-badge" id="ytBadge">▶ LIVE</span>
+            <div>
+              <div class="stream-name">stream@ch1-youtube</div>
+              <div class="stream-meta">RTMP · loop.ts · LIMIT=0 (24/7)</div>
+            </div>
+          </div>
+          <div class="stream-right" id="ytRate">2 660 kbps</div>
+        </div>
+
+        <div class="stream-row">
+          <div class="stream-left">
+            <span class="status-badge" id="fbBadge">▶ LIVE</span>
+            <div>
+              <div class="stream-name">stream@ch1-facebook</div>
+              <div class="stream-meta">RTMPS :443 · cycle propre 7h50</div>
+            </div>
+          </div>
+          <div class="stream-right" id="fbRate">2 660 kbps</div>
+        </div>
+
+        <div class="telemetry-grid">
+          <div class="tel-card">
+            <div class="tel-head"><span>CPU (2 vCPU)</span><span id="cpuStatus" style="color:var(--ok)">NOMINAL</span></div>
+            <div class="tel-val" id="cpuVal">3.4 %</div>
+            <div class="bar-track"><div class="bar-fill" id="cpuBar" style="width: 6%; background: var(--ok);"></div></div>
+          </div>
+          <div class="tel-card">
+            <div class="tel-head"><span>RAM (8 Go)</span><span style="color:var(--cyan)">STREAM COPY</span></div>
+            <div class="tel-val" id="ramVal">148 Mo</div>
+            <div class="bar-track"><div class="bar-fill" id="ramBar" style="width: 4%; background: var(--cyan);"></div></div>
+          </div>
+        </div>
+
+        <div class="lufs-card">
+          <div class="tel-head">
+            <span>AUDIO MASTER · EBU R128 (2 PASSES)</span>
+            <span style="color:var(--ok); font-weight:700;">−16.0 LUFS · TP −1.5 dB</span>
+          </div>
+          <div class="vu-bars" id="vuBars"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section id="simulateur">
+  <div class="container">
+    <div class="sec-eyebrow">Dimensionnement temps réel</div>
+    <h2 class="sec-title">Simulateur VPS Hostinger KVM 2</h2>
+    <p class="sec-desc">Ajustez votre qualité, le nombre de canaux et vos horaires pour calculer instantanément votre consommation sur les <strong>8 To/mois</strong> et <strong>100 Go NVMe</strong> du KVM 2.</p>
+
+    <div class="calc-wrap">
+      <div>
+        <div class="ctrl-group">
+          <div class="ctrl-label"><span>Qualité vidéo normalisée</span><span class="val" id="lblRes">720p30 · 2,5 Mbps</span></div>
+          <div class="seg-group">
+            <button class="seg-btn active" data-res="720" type="button">720p30 (2 500k)</button>
+            <button class="seg-btn" data-res="1080" type="button">1080p30 (4 500k)</button>
+          </div>
+        </div>
+
+        <div class="ctrl-group">
+          <div class="ctrl-label"><span>Destinations par canal</span><span class="val" id="lblDest">YouTube + Facebook (×2)</span></div>
+          <div class="seg-group">
+            <button class="seg-btn active" data-dest="2" type="button">YouTube + Facebook</button>
+            <button class="seg-btn" data-dest="1" type="button">1 Plateforme seule</button>
+          </div>
+        </div>
+
+        <div class="ctrl-group">
+          <div class="ctrl-label"><span>Horaires de diffusion</span><span class="val" id="lblHours">17 h / jour (06:00–23:00)</span></div>
+          <div class="seg-group three">
+            <button class="seg-btn" data-hours="24" type="button">24/7</button>
+            <button class="seg-btn active" data-hours="17" type="button">06h–23h (17h)</button>
+            <button class="seg-btn" data-hours="12" type="button">12h / jour</button>
+          </div>
+        </div>
+
+        <div class="ctrl-group" style="margin-bottom:0;">
+          <div class="ctrl-label"><span>Nombre de canaux simultanés</span><span class="val" id="lblCh">1 canal</span></div>
+          <input type="range" id="rangeCh" min="1" max="4" value="1" />
+        </div>
+      </div>
+
+      <div class="calc-output">
+        <div>
+          <div class="quota-header">
+            <div>
+              <div class="cm-k">TRAFIC SORTANT ESTIMÉ / MOIS</div>
+              <div class="quota-big" id="outTraffic">1.20 To</div>
+            </div>
+            <span class="quota-badge safe" id="outBadge">CONFORTABLE (15 %)</span>
+          </div>
+          <div class="bar-track" style="height:10px; margin-top:12px;">
+            <div class="bar-fill" id="outBar" style="width:15%; background:var(--ok);"></div>
+          </div>
+          <div class="cm-k" style="margin-top:6px;">Quota inclus Hostinger KVM 2 : 8,00 To/mois (alerte watchdog à 7,5 To)</div>
+        </div>
+
+        <div class="calc-metrics">
+          <div class="cm-box">
+            <div class="cm-k">CHARGE CPU (-c copy)</div>
+            <div class="cm-v" id="outCpu" style="color:var(--ok)">~4 %</div>
+          </div>
+          <div class="cm-box">
+            <div class="cm-k">DÉBIT SORTANT TOTAL</div>
+            <div class="cm-v" id="outMbps" style="color:var(--cyan)">5.3 Mbps</div>
+          </div>
+          <div class="cm-box">
+            <div class="cm-k">STOCKAGE LIBRE (80 Go)</div>
+            <div class="cm-v" id="outHours">~66 h de vidéos</div>
+          </div>
+          <div class="cm-box">
+            <div class="cm-k">SERVICES SYSTEMD</div>
+            <div class="cm-v" id="outSvcs">2 instances</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="pipeline">
+  <div class="container">
+    <div class="sec-eyebrow">Architecture souveraine</div>
+    <h2 class="sec-title">4 étapes étanches, zéro point faible</h2>
+    <p class="sec-desc">Chaque couche est isolée, idempotente et auto-corrective : une coupure Facebook ne touche jamais YouTube, et un reboot du VPS rétablit l'état exact en moins d'une minute.</p>
+
+    <div class="pipeline-grid">
+      <div class="pipe-step">
+        <div class="pipe-num">01 // NORMALISATION</div>
+        <h3>Format strict &amp; Habillage</h3>
+        <p>H.264 High 4.1, GOP 2s strict, loudnorm 2 passes linéaire −16 LUFS, logo PNG H/10, bandeau texte, anti-collision slugs et garde disque.</p>
+        <span class="pipe-code">normalize.sh</span>
+      </div>
+      <div class="pipe-step">
+        <div class="pipe-num">02 // COUTURE UNIQUE</div>
+        <h3>Boucle <code>loop.ts</code> continue</h3>
+        <p>Pré-muxage vidéo en <code>-c:v copy</code> et audio AAC continu : 1 seule jointure par cycle au lieu de N — adieu la dérive A/V en 24/7.</p>
+        <span class="pipe-code">make-playlist.sh</span>
+      </div>
+      <div class="pipe-step">
+        <div class="pipe-num">03 // DIFFUSION ISOLÉE</div>
+        <h3>1 service par plateforme</h3>
+        <p>RTMP YouTube (24/7) et RTMPS Facebook (relance propre à 7h50 avant la coupe des 8h). Timeout réseau 15 s et sandbox systemd durci.</p>
+        <span class="pipe-code">run.sh + stream@.service</span>
+      </div>
+      <div class="pipe-step">
+        <div class="pipe-num">04 // RÉCONCILIATION</div>
+        <h3>Horaires, Sonde &amp; Backup</h3>
+        <p>Réconciliation d'horaires chaque minute, détection flux figé <code>/proc</code>, anti-spam Telegram, heartbeat externe S3 et backup chiffré.</p>
+        <span class="pipe-code">scheduler + watchdog + streamctl</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="fonctionnalites">
+  <div class="container">
+    <div class="sec-eyebrow">Durcissement v2.2</div>
+    <h2 class="sec-title">Conçu pour tourner des mois sans intervention</h2>
+    <p class="sec-desc">Chaque correctif issu de la revue d'architecture est couvert par la suite de tests automatisés exécutée sur Ubuntu via GitHub Actions.</p>
+
+    <div class="feat-grid">
+      <div class="feat-card">
+        <div class="feat-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M2 12h4l3-7 6 14 3-7h4"/></svg>
+        </div>
+        <h3>Loudnorm 2 passes linéaire</h3>
+        <p>Mesure audio passe 1 (<code>awk</code> POSIX compatible <code>mawk</code>/<code>gawk</code>) puis gain linéaire exact vers −16,0 LUFS sans pompage. Pistes silencieuses préservées.</p>
+      </div>
+      <div class="feat-card">
+        <div class="feat-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="16.5" cy="7.5" r="1.5"/><path d="M7 17h10"/></svg>
+        </div>
+        <h3>Logo PNG &amp; Bandeau natifs</h3>
+        <p>Déposez <code>logo.png</code> dans le canal : transparence RGBA et hauteur H/10 automatiques. Bandeau texte lu via <code>textfile</code> + <code>expansion=none</code>.</p>
+      </div>
+      <div class="feat-card">
+        <div class="feat-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </div>
+        <h3>Sécurité &amp; Backup chiffré</h3>
+        <p>Clés <code>chmod 600</code> invisibles pour l'utilisateur <code>stream</code>, <code>ProtectProc=invisible</code>, zéro port entrant ouvert et <code>streamctl backup --encrypt</code> (<code>age</code>/<code>gpg</code>).</p>
+      </div>
+      <div class="feat-card">
+        <div class="feat-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+        </div>
+        <h3>Horaires &amp; Traversée de minuit</h3>
+        <p>Fuseau horaire indépendant par canal (<code>tzdata</code>), filtres jours (<code>1-5,7</code>), traversée de minuit (<code>20:00-02:00</code>) et convergence en &lt; 1 min après reboot.</p>
+      </div>
+      <div class="feat-card">
+        <div class="feat-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+        </div>
+        <h3>Watchdog &amp; Dead Man's Switch</h3>
+        <p>Détecte les flux figés, les crash-loops, les <code>loop.ts</code> périmés et le quota <code>vnstat</code>. Cooldown anti-spam Telegram (1 h) + ping externe <code>HEARTBEAT_URL</code>.</p>
+      </div>
+      <div class="feat-card">
+        <div class="feat-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg>
+        </div>
+        <h3>Hygiène disque &amp; Anti-collision</h3>
+        <p>Garde disque (<code>MIN_FREE_MB=500</code>) avant chaque encodage, provenance <code>.sources/</code> anti-collision de slugs et archivage propre vers <code>incoming/processed/</code>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="deployer">
+  <div class="container">
+    <div class="sec-eyebrow">Mise en production</div>
+    <h2 class="sec-title">Opérationnel sur votre VPS en 2 minutes</h2>
+    <p class="sec-desc">Installation idempotente sur Ubuntu 22.04 / 24.04. Zéro Docker obligatoire, zéro dépendance cloud payante.</p>
+
+    <div class="term-box">
+      <div class="term-tabs">
+        <div class="tab-list">
+          <button class="tab-btn active" data-tab="install" type="button">1. Installation VPS</button>
+          <button class="tab-btn" data-tab="branding" type="button">2. Vidéos &amp; Habillage S2</button>
+          <button class="tab-btn" data-tab="ops" type="button">3. Exploitation streamctl</button>
+        </div>
+        <button class="copy-btn" id="copyBtn" type="button">Copier</button>
+      </div>
+      <pre class="term-code" id="termCode"></pre>
+    </div>
+
+    <div style="margin-top:28px;" class="proof-strip">
+      <div><div class="proof-num">75 / 75</div><div class="proof-lbl">Tests automatisés CI</div></div>
+      <div><div class="proof-num">0 Erreur</div><div class="proof-lbl">ShellCheck Ubuntu</div></div>
+      <div><div class="proof-num">100 % LF</div><div class="proof-lbl">Zéro piège CRLF</div></div>
+      <div><div class="proof-num">0 € / mois</div><div class="proof-lbl">Licence &amp; SaaS</div></div>
+      <div><div class="proof-num">1 Couture</div><div class="proof-lbl">Boucle loop.ts sans dérive</div></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="container footer-inner">
+    <div><strong>StreamKit v2.2</strong> · G0D-PRÆTOR Ultimate · Conçu pour VPS Hostinger KVM 2</div>
+    <div>
+      <a href="https://github.com/origguard/live-streaming-project-" target="_blank" rel="noopener" style="color:var(--cyan);">
+        github.com/origguard/live-streaming-project-
+      </a>
+    </div>
+  </div>
+</footer>
+
+<script>
+  // 1. Animated LUFS VU-meter bars
+  const vuContainer = document.getElementById('vuBars');
+  const bars = [];
+  for (let i = 0; i < 24; i++) {
+    const b = document.createElement('div');
+    b.className = 'vu-bar';
+    b.style.height = '40%';
+    vuContainer.appendChild(b);
+    bars.push(b);
+  }
+  setInterval(() => {
+    bars.forEach((b, idx) => {
+      const base = 35 + Math.sin(Date.now() / 240 + idx * 0.45) * 22 + Math.random() * 24;
+      const h = Math.max(12, Math.min(96, base));
+      b.style.height = h + '%';
+      b.style.background = h > 82 ? 'var(--amber)' : 'var(--ok)';
+    });
+  }, 190);
+
+  // 2. Hero Rack Mode Toggle (StreamKit vs OBS Headless)
+  const btnKit = document.getElementById('btnModeKit');
+  const btnObs = document.getElementById('btnModeObs');
+  const cpuVal = document.getElementById('cpuVal');
+  const cpuBar = document.getElementById('cpuBar');
+  const cpuStatus = document.getElementById('cpuStatus');
+  const ramVal = document.getElementById('ramVal');
+  const ramBar = document.getElementById('ramBar');
+  const ytBadge = document.getElementById('ytBadge');
+  const fbBadge = document.getElementById('fbBadge');
+
+  btnKit.addEventListener('click', () => {
+    btnKit.classList.add('active'); btnObs.classList.remove('active');
+    cpuVal.textContent = '3.4 %'; cpuBar.style.width = '6%'; cpuBar.style.background = 'var(--ok)';
+    cpuStatus.textContent = 'NOMINAL'; cpuStatus.style.color = 'var(--ok)';
+    ramVal.textContent = '148 Mo'; ramBar.style.width = '4%';
+    ytBadge.textContent = '▶ LIVE'; ytBadge.classList.remove('warn');
+    fbBadge.textContent = '▶ LIVE'; fbBadge.classList.remove('warn');
+  });
+
+  btnObs.addEventListener('click', () => {
+    btnObs.classList.add('active'); btnKit.classList.remove('active');
+    cpuVal.textContent = '98.7 %'; cpuBar.style.width = '98%'; cpuBar.style.background = 'var(--live)';
+    cpuStatus.textContent = 'SATURÉ'; cpuStatus.style.color = 'var(--live)';
+    ramVal.textContent = '2.4 Go'; ramBar.style.width = '34%';
+    ytBadge.textContent = '⚠ DROP 38%'; ytBadge.classList.add('warn');
+    fbBadge.textContent = '⚠ FREEZE'; fbBadge.classList.add('warn');
+  });
+
+  // 3. Interactive KVM 2 Calculator
+  const state = { res: 720, dest: 2, hours: 17, ch: 1 };
+  function updateCalc() {
+    const kbps = state.res === 720 ? 2660 : 4660;
+    const totalMbps = (kbps * state.dest * state.ch) / 1000;
+    const gbPerHour = totalMbps * 0.45; // Mbps / 8 * 3600 / 1000 = Mbps * 0.45 Go/h
+    const tbPerMonth = (gbPerHour * state.hours * 30.4) / 1000;
+    const pct = Math.min(100, (tbPerMonth / 8) * 100);
+    const storageHours = Math.round(80 / ((kbps / 1000) * 0.45));
+    const cpuEst = Math.min(95, state.ch * state.dest * 2);
+
+    document.getElementById('lblRes').textContent = state.res === 720 ? '720p30 · 2,5 Mbps' : '1080p30 · 4,5 Mbps';
+    document.getElementById('lblDest').textContent = state.dest === 2 ? 'YouTube + Facebook (×2)' : '1 Plateforme seule (×1)';
+    document.getElementById('lblHours').textContent = state.hours === 24 ? '24/7 continu' : state.hours === 17 ? '17 h / jour (06:00–23:00)' : '12 h / jour';
+    document.getElementById('lblCh').textContent = state.ch + (state.ch > 1 ? ' canaux' : ' canal');
+
+    document.getElementById('outTraffic').textContent = tbPerMonth.toFixed(2) + ' To';
+    document.getElementById('outMbps').textContent = totalMbps.toFixed(1) + ' Mbps';
+    document.getElementById('outCpu').textContent = '~' + cpuEst + ' %';
+    document.getElementById('outHours').textContent = '~' + storageHours + ' h de vidéos';
+    document.getElementById('outSvcs').textContent = (state.ch * state.dest) + ' instances';
+
+    const bar = document.getElementById('outBar');
+    const badge = document.getElementById('outBadge');
+    bar.style.width = pct.toFixed(0) + '%';
+    if (tbPerMonth <= 6.0) {
+      bar.style.background = 'var(--ok)';
+      badge.className = 'quota-badge safe';
+      badge.textContent = `CONFORTABLE (${pct.toFixed(0)} %)`;
+    } else if (tbPerMonth <= 7.5) {
+      bar.style.background = 'var(--amber)';
+      badge.className = 'quota-badge warn';
+      badge.textContent = `PROCHE DU SEUIL (${pct.toFixed(0)} %)`;
+    } else {
+      bar.style.background = 'var(--live)';
+      badge.className = 'quota-badge danger';
+      badge.textContent = `DÉPASSE 8 To (${Math.round((tbPerMonth / 8) * 100)} %)`;
+    }
+  }
+
+  document.querySelectorAll('[data-res]').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-res]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active'); state.res = Number(btn.dataset.res); updateCalc();
+  }));
+  document.querySelectorAll('[data-dest]').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-dest]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active'); state.dest = Number(btn.dataset.dest); updateCalc();
+  }));
+  document.querySelectorAll('[data-hours]').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-hours]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active'); state.hours = Number(btn.dataset.hours); updateCalc();
+  }));
+  document.getElementById('rangeCh').addEventListener('input', e => {
+    state.ch = Number(e.target.value); updateCalc();
+  });
+  updateCalc();
+
+  // 4. Terminal Quickstart Tabs
+  const snippets = {
+    install: `# 1. Cloner le dépôt sur votre VPS Hostinger KVM 2 (Ubuntu 22.04 / 24.04)
+git clone https://github.com/origguard/live-streaming-project-.git /root/live-streaming-project
+
+# 2. Lancer l'installation idempotente (paquets, user stream, systemd, cron)
+sudo bash /root/live-streaming-project/stream-kit/install.sh
+
+# 3. Sécuriser le pare-feu (zéro port entrant requis)
+sudo ufw allow OpenSSH && sudo ufw enable`,
+
+    branding: `# 1. Déposer votre logo PNG (auto-détecté, hauteur H/10, haut droite)
+scp logo.png root@IP_DU_VPS:/var/lib/stream/channels/ch1/logo.png
+
+# 2. Configurer horaires + bandeau texte (guillemets obligatoires)
+nano /etc/stream/channels/ch1.conf
+#    SCHEDULE=06:00-23:00
+#    BANNER="EN DIRECT 100% — 24/7"
+
+# 3. Normaliser (loudnorm 2 passes -16 LUFS) + pré-muxer loop.ts
+/opt/stream/normalize.sh ch1 && /opt/stream/make-playlist.sh ch1`,
+
+    ops: `# Tableau de bord temps réel de tous les canaux
+streamctl status
+
+# Couper / rallumer immédiatement un canal
+streamctl off ch1
+streamctl on ch1
+
+# Appliquer une nouvelle playlist / boucle loop.ts
+streamctl restart ch1
+
+# Sauvegarde chiffrée (age / gpg) des clés, horaires, playlists et logos
+streamctl backup --encrypt /root/backups`
+  };
+
+  let currentTab = 'install';
+  const termCode = document.getElementById('termCode');
+  function renderSnippet() {
+    termCode.textContent = snippets[currentTab];
+  }
+  document.querySelectorAll('[data-tab]').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-tab]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active'); currentTab = btn.dataset.tab; renderSnippet();
+  }));
+  document.getElementById('copyBtn').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(snippets[currentTab]);
+      const btn = document.getElementById('copyBtn');
+      btn.textContent = 'Copié ✓';
+      setTimeout(() => btn.textContent = 'Copier', 1600);
+    } catch {}
+  });
+  renderSnippet();
+</script>
+</body>
+</html>

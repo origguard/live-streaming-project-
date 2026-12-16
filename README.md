@@ -14,6 +14,7 @@ Kit de diffusion vidéo en boucle **24/7** et **multi-canaux** vers **YouTube (R
 
 ## Contenu du dépôt
 - [`stream-kit/`](stream-kit/) : les 15 fichiers prêts à installer sur Ubuntu 22.04 / 24.04 (LF strict).
+- [`landing/`](landing/) : landing page interactive du projet (régie live, simulateur KVM 2, quickstart) — publiée automatiquement via [`.github/workflows/pages.yml`](.github/workflows/pages.yml) sur [GitHub Pages](https://origguard.github.io/live-streaming-project-/).
 - [`verify-and-pack.mjs`](verify-and-pack.mjs) : harnais de vérification portable Windows/Linux (Node.js ESM natif, 0 dépendance NPM) — 75 tests automatisés (LF, `bash -n`, horaires, LUFS + chemin 2 passes réel, pixels logo/bandeau, HTTP heartbeat, boucle FLV, `loop.ts` + fallback, validation `LIMIT`/`RW_TIMEOUT`, anti-collision + garde disque + `processed/`, alerte loop périmé + anti-spam Telegram, backup `--encrypt` + logos) ; génère l'archive de déploiement `stream-kit-v2.2-praetor.tar.gz`.
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml) : CI GitHub Actions — shellcheck + les 75 tests sur Ubuntu à chaque push/PR ; l'archive est publiée en artifact (et en release sur tag `v*`). Elle n'est plus versionnée dans le dépôt (zéro dérive archive ↔ scripts).
 - [`PRAETOR-AUDIT-REPORT.md`](PRAETOR-AUDIT-REPORT.md) : rapport d'audit sécurité & correctifs v2 → v2.2.
