@@ -89,13 +89,19 @@ measure_loudnorm() {
   json="$(ffmpeg -hide_banner -nostdin -vn -i "$src" \
     -af "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json" -f null - 2>&1 \
     | awk '/^\{/{flag=1} flag{print} /^\}/{flag=0}' | tail -n 20)"
+  # Parsing awk POSIX (sub/arrays) : compatible mawk (awk par défaut d'Ubuntu)
+  # ET gawk — l'ancien match() à 3 arguments est gawk-only et faisait retomber
+  # silencieusement la normalisation en loudnorm 1 passe dynamique sur le VPS.
   awk '
-    /"input_i"/       { gsub(/[^0-9.-]|inf/,"",$2); if ($0 ~ /-inf/) ii="-inf"; else { match($0, /"input_i"[[:space:]]*:[[:space:]]*"([^"]+)"/, m); ii=m[1] } }
-    /"input_tp"/      { match($0, /"input_tp"[[:space:]]*:[[:space:]]*"([^"]+)"/, m); itp=m[1] }
-    /"input_lra"/     { match($0, /"input_lra"[[:space:]]*:[[:space:]]*"([^"]+)"/, m); ilra=m[1] }
-    /"input_thresh"/  { match($0, /"input_thresh"[[:space:]]*:[[:space:]]*"([^"]+)"/, m); ith=m[1] }
-    /"target_offset"/ { match($0, /"target_offset"[[:space:]]*:[[:space:]]*"([^"]+)"/, m); off=m[1] }
-    END { if (ii != "" && itp != "" && ilra != "" && ith != "" && off != "") printf "%s|%s|%s|%s|%s\n", ii, itp, ilra, ith, off }
+    /"input_i"|"input_tp"|"input_lra"|"input_thresh"|"target_offset"/ {
+      key=$0; sub(/^[[:space:]]*"/,"",key); sub(/".*/,"",key)
+      val=$0; sub(/^[^:]*:[[:space:]]*"/,"",val); sub(/".*/,"",val)
+      v[key]=val
+    }
+    END {
+      if ("input_i" in v && "input_tp" in v && "input_lra" in v && "input_thresh" in v && "target_offset" in v)
+        printf "%s|%s|%s|%s|%s\n", v["input_i"], v["input_tp"], v["input_lra"], v["input_thresh"], v["target_offset"]
+    }
   ' <<< "$json"
 }
 

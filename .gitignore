@@ -2,8 +2,8 @@
 *.env
 !*.env.example
 
-# Anciennes archives / fichiers temporaires
-stream-kit-v2.1-praetor.tar.gz
+# Archives de déploiement (générées par verify-and-pack.mjs / CI, non versionnées)
+stream-kit-*.tar.gz
 *.part.mp4
 *.log
 .DS_Store

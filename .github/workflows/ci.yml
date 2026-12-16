@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: Vérification & packaging (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Installer ffmpeg, polices, curl et shellcheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core curl shellcheck
+
+      - name: ShellCheck (niveau erreur, bloquant)
+        run: shellcheck --severity=error stream-kit/*.sh stream-kit/streamctl
+
+      - name: ShellCheck (rapport complet, informatif)
+        continue-on-error: true
+        run: shellcheck stream-kit/*.sh stream-kit/streamctl
+
+      - name: Harnais de vérification (56 tests) + packaging
+        run: node verify-and-pack.mjs
+
+      - name: Archive de déploiement (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: stream-kit-praetor
+          path: stream-kit-v2.2-praetor.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Release (tag v*)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: stream-kit-praetor
+
+      - name: Publier la release avec l'archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" stream-kit-v2.2-praetor.tar.gz --generate-notes --title "$GITHUB_REF_NAME"

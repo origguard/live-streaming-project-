@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 /**
  * G0D-PRÆTOR // Harnais de Vérification Étendu & Packaging — Kit Streaming v2.2
- * 100% natif Node.js ESM, zéro dépendance NPM.
+ * 100% natif Node.js ESM, zéro dépendance NPM. Portable Windows (Git Bash)
+ * et Linux/macOS (bash système) — exécutable tel quel dans GitHub Actions.
  * Vérifie : LF strict, bash -n, 17 tests horaires, garde .conf non guillemettée,
  *           S1 loudnorm 2 passes mesuré en LUFS, S2 logo+bandeau vérifiés au pixel,
- *           S3 heartbeat reçu par un vrai serveur HTTP, boucle -c copy FLV, packaging tar.gz.
+ *           S3 heartbeat reçu par un vrai serveur HTTP, boucle -c copy FLV,
+ *           loop.ts pré-muxé (couture unique) + préférence/fallback run.sh,
+ *           packaging tar.gz.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const KIT_DIR = path.join(__dirname, 'stream-kit');
 const ARCHIVE_OUT = path.join(__dirname, 'stream-kit-v2.2-praetor.tar.gz');
-const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
+const GIT_BASH = process.platform === 'win32' ? 'C:\\Program Files\\Git\\bin\\bash.exe' : 'bash';
 
 let passed = 0;
 let failed = 0;
@@ -44,8 +47,9 @@ function walkFiles(dir, base = dir) {
   return out.sort((a, b) => a.rel.localeCompare(b.rel));
 }
 
-function toPosix(winPath) {
-  return winPath.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
+function toPosix(p) {
+  if (process.platform !== 'win32') return p;
+  return p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
 }
 
 function runBash(script) {
@@ -53,20 +57,8 @@ function runBash(script) {
 }
 
 function measureLufs(filePath) {
-  let stderr = '';
-  try {
-    execFileSync('ffmpeg', [
-      '-hide_banner', '-nostdin', '-vn', '-i', filePath,
-      '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json', '-f', 'null', '-'
-    ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch (e) {
-    stderr = e.stderr || '';
-  }
-  // ffmpeg writes loudnorm JSON to stderr even on exit 0 -> capture with spawnSync-like wrapper:
-  const out = execFileSync(GIT_BASH, [
-    '-c',
-    `ffmpeg -hide_banner -nostdin -vn -i "${toPosix(filePath)}" -af "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json" -f null - 2>&1`
-  ], { encoding: 'utf8' });
+  // ffmpeg écrit le JSON loudnorm sur stderr même en exit 0 -> fusion via le shell :
+  const out = runBash(`ffmpeg -hide_banner -nostdin -vn -i "${toPosix(filePath)}" -af "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json" -f null - 2>&1`);
   const m = out.match(/"input_i"\s*:\s*"([^"]+)"/);
   return m ? parseFloat(m[1]) : NaN;
 }
@@ -165,7 +157,7 @@ try {
   execFileSync('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=3:size=320x180:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-af', 'volume=-30dB', '-c:v', 'libx264', '-c:a', 'aac', path.join(inc1, '02_faible.mp4')]);
   execFileSync('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x240:d=2', '-c:v', 'libx264', path.join(inc1, '03_muet.mp4')]);
 
-  runBash(`STREAM_DIR="${tmpPosix}/var" CONF_DIR="${tmpPosix}/etc" RES=320:180 VBITRATE=500k FPS=30 PRESET=ultrafast LOUDNORM=true bash "${kitPosix}/normalize.sh" ch1 >/dev/null`);
+  const normLog = runBash(`STREAM_DIR="${tmpPosix}/var" CONF_DIR="${tmpPosix}/etc" RES=320:180 VBITRATE=500k FPS=30 PRESET=ultrafast LOUDNORM=true bash "${kitPosix}/normalize.sh" ch1 2>&1`);
 
   const lufsFort = measureLufs(path.join(lib1, '01_fort.mp4'));
   const lufsFaible = measureLufs(path.join(lib1, '02_faible.mp4'));
@@ -176,6 +168,13 @@ try {
   }
   if (fs.existsSync(path.join(lib1, '03_muet.mp4'))) ok('S1 Piste muette normalisée avec anullsrc sans erreur');
   else fail('S1 Piste muette');
+
+  // Régression mawk : le chemin LINÉAIRE 2 passes doit être réellement emprunté
+  // (l'ancien awk gawk-only échouait sur mawk, awk par défaut d'Ubuntu, et
+  // retombait silencieusement en 1 passe dynamique tout en atteignant -16 LUFS).
+  const linearPasses = (normLog.match(/loudnorm 2 passes/g) || []).length;
+  if (linearPasses >= 2) ok(`S1 : chemin linéaire 2 passes réellement emprunté (${linearPasses} mesures — awk POSIX mawk/gawk)`);
+  else fail('S1 chemin 2 passes (awk portable)', normLog.slice(0, 300));
 
   // 4e. Playlist + Boucle -c copy FLV
   runBash(`STREAM_DIR="${tmpPosix}/var" bash "${kitPosix}/make-playlist.sh" ch1 >/dev/null`);
@@ -192,6 +191,48 @@ try {
   const dur = parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', loopOut], { encoding: 'utf8' }).trim());
   if (dur >= 9.5) ok(`Boucle -c copy FLV validée (${dur.toFixed(2)} s produites sur 8 s de contenu, 0 erreur)`);
   else fail('Boucle -c copy FLV', `dur=${dur}`);
+
+  // 4e-bis. loop.ts : pré-mux couture unique + préférence/fallback de run.sh
+  const ch1Base = path.join(tmpRoot, 'var', 'channels', 'ch1');
+  const loopTs = path.join(ch1Base, 'loop.ts');
+  const plPath = path.join(ch1Base, 'playlist.txt');
+  if (fs.existsSync(loopTs) && fs.statSync(loopTs).size > 0) ok('make-playlist.sh génère loop.ts (pré-mux couture unique)');
+  else fail('loop.ts généré par make-playlist.sh');
+
+  const loopDur = parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', loopTs], { encoding: 'utf8' }).trim());
+  if (Math.abs(loopDur - 8) <= 0.6) ok(`loop.ts : durée conforme (${loopDur.toFixed(2)} s pour 8 s de bibliothèque, audio continu)`);
+  else fail('loop.ts durée', `dur=${loopDur}`);
+
+  const runLoopOut = path.join(tmpRoot, 'run-loop.flv');
+  let runLog = '';
+  try {
+    runLog = runBash(`RTMP_URL="${toPosix(runLoopOut)}" PLAYLIST="${toPosix(plPath)}" LIMIT=10 RW_TIMEOUT=0 bash "${kitPosix}/run.sh" ch1-youtube 2>&1`);
+  } catch (e) { runLog = `${e.stdout || ''}${e.stderr || ''}`; }
+  const runDur = fs.existsSync(runLoopOut)
+    ? parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', runLoopOut], { encoding: 'utf8' }).trim())
+    : NaN;
+  if (runLog.includes('loop.ts pré-muxé') && runDur >= 9.5) {
+    ok(`run.sh préfère loop.ts et boucle en FLV (${runDur.toFixed(2)} s produites, 0 erreur)`);
+  } else {
+    fail('run.sh boucle loop.ts', `dur=${runDur}, log=${runLog.slice(0, 300)}`);
+  }
+
+  // loop.ts périmé (playlist plus récente) -> fallback playlist concat
+  const past = new Date(Date.now() - 60000);
+  fs.utimesSync(loopTs, past, past);
+  const runFbOut = path.join(tmpRoot, 'run-fallback.flv');
+  let fbLog = '';
+  try {
+    fbLog = runBash(`RTMP_URL="${toPosix(runFbOut)}" PLAYLIST="${toPosix(plPath)}" LIMIT=3 RW_TIMEOUT=0 bash "${kitPosix}/run.sh" ch1-youtube 2>&1`);
+  } catch (e) { fbLog = `${e.stdout || ''}${e.stderr || ''}`; }
+  const fbDur = fs.existsSync(runFbOut)
+    ? parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', runFbOut], { encoding: 'utf8' }).trim())
+    : NaN;
+  if (fbLog.includes('fallback') && fbDur >= 2.5) {
+    ok(`run.sh : fallback playlist concat si loop.ts périmé (${fbDur.toFixed(2)} s produites)`);
+  } else {
+    fail('run.sh fallback concat', `dur=${fbDur}, log=${fbLog.slice(0, 300)}`);
+  }
 
   // 4f. S2 : Logo PNG auto-détecté + Bandeau "EN DIRECT 100% — 24/7" vérifiés au pixel
   runBash(`STREAM_DIR="${tmpPosix}/var" CONF_DIR="${tmpPosix}/etc" bash "${kitPosix}/add-channel.sh" ch2 >/dev/null`);

@@ -3,19 +3,21 @@
 Diffusion en boucle multi-canaux vers **YouTube (RTMP)** et **Facebook (RTMPS)** sur VPS Hostinger KVM 2 (2 vCPU, 8 Go RAM, 100 Go NVMe, 8 To/mois).
 
 ## Architecture Zero-Transcode & Nouveautés v2.2
-1. **S1 · Loudness EBU R128 en 2 passes linéaire** (`LOUDNORM=true` par défaut) : mesure audio passe 1 → gain linéaire exact à **−16,0 LUFS** (`linear=true`), sans pompage dynamique. Les pistes silencieuses sont détectées et préservées.
+1. **S1 · Loudness EBU R128 en 2 passes linéaire** (`LOUDNORM=true` par défaut) : mesure audio passe 1 → gain linéaire exact à **−16,0 LUFS** (`linear=true`), sans pompage dynamique. Les pistes silencieuses sont détectées et préservées. Parsing de la mesure en **awk POSIX** (mawk/gawk) : le chemin 2 passes fonctionne sur l'awk par défaut d'Ubuntu (l'ancien `match()` à 3 arguments, gawk-only, retombait silencieusement en 1 passe dynamique).
 2. **S2 · Habillage incrusté à la normalisation** :
    - **Logo PNG** : transparence gérée, hauteur auto = `H/10`, coin supérieur droit. Déposez simplement `/var/lib/stream/channels/<ch>/logo.png` (détecté automatiquement).
    - **Bandeau texte** : coin inférieur gauche, fond semi-transparent, police DejaVu (`fonts-dejavu-core`), lu via `textfile` + `expansion=none` (caractères `%`, `:`, `—`, `24/7` acceptés littéralement). **Guillemets obligatoires dans `.conf`** : `BANNER="EN DIRECT"`.
 3. **S3 · Heartbeat « serveur mort »** : configurez `HEARTBEAT_URL=` dans `/etc/stream/watchdog.env` (healthchecks.io ou Uptime Kuma en mode Push, période 5 min, grâce 10 min).
 4. **S4 · Sauvegarde chiffrable** : `streamctl backup [dossier]` génère une archive `chmod 600` des configs et playlists.
 5. **Durcissement G0D-PRÆTOR** : systemd `ProtectProc=invisible` + isolation noyau/capacités, `-rw_timeout 15000000` RTMP, validation stricte `scheduler.sh` (rejet `24:01`–`24:59`), garde-fou `.conf` non guillemettée.
+6. **Boucle `loop.ts` à couture unique** : `make-playlist.sh` écrit `playlist.txt` PUIS pré-muxe `loop.ts` (vidéo `-c:v copy`, audio AAC réencodé en timeline continue). `run.sh` préfère `loop.ts` : **1 jointure par cycle au lieu de N** → supprime la dérive A/V (priming AAC) des boucles concat 24/7. Fallback automatique sur la playlist concat si `loop.ts` est absent ou périmé. Options : `ABITRATE=160k` (bitrate audio du loop), `LOOP_AUDIO=copy` (remux pur, plus rapide, conserve les micro-coutures). Stockage : bibliothèque + loop ≈ 2× la taille des vidéos normalisées (garde espace disque intégrée).
 
 ## Déploiement rapide sur Hostinger KVM 2 (Ubuntu 22.04 / 24.04)
 
 ```powershell
-# Depuis votre PC Windows (PowerShell) :
-scp "C:\Users\Unlocker\Desktop\LIVE SRTREAMING PROJECT\stream-kit-v2.2-praetor.tar.gz" root@IP_DU_VPS:/root/
+# Depuis votre PC Windows (PowerShell) — archive générée par `node verify-and-pack.mjs`
+# (ou téléchargée depuis les artifacts CI / releases GitHub) :
+scp "$HOME\Desktop\stream-kit-v2.2-praetor.tar.gz" root@IP_DU_VPS:/root/
 ```
 
 ```bash
@@ -41,6 +43,8 @@ rm -f /var/lib/stream/channels/ch1/library/*.mp4
 /opt/stream/make-playlist.sh ch1
 streamctl restart ch1
 ```
+
+`make-playlist.sh` régénère aussi `loop.ts` (boucle pré-muxée à couture unique) — c'est lui que `run.sh` diffuse en priorité ; la playlist concat sert de fallback.
 
 ## Commandes d'exploitation
 

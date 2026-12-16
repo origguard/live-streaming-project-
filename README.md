@@ -8,23 +8,27 @@ Kit de diffusion vidéo en boucle **24/7** et **multi-canaux** vers **YouTube (R
 - **S2 · Habillage incrusté à la normalisation** : logo PNG auto-détecté (`channels/<ch>/logo.png`, hauteur `H/10`, transparence RGBA) + bandeau texte (`BANNER="EN DIRECT"`, `textfile` + `expansion=none`).
 - **S3 · Heartbeat « serveur mort »** (`HEARTBEAT_URL=` dans `watchdog.env`) + alertes Telegram + suivi quota `vnstat`.
 - **S4 · Sauvegarde chiffrable** (`streamctl backup`, `chmod 600`).
-- **Durcissement G0D-PRÆTOR** : systemd `ProtectProc=invisible` + isolation capacités/noyau, `-rw_timeout 15000000` RTMP, validation stricte des horaires (`scheduler.sh`), garde-fou `.conf` non guillemettée, **51/51 tests validés** (`verify-and-pack.mjs`).
+- **Boucle `loop.ts` à couture unique** : `make-playlist.sh` pré-muxe toute la bibliothèque (vidéo copiée, audio AAC continu) ; `run.sh` boucle sur ce fichier unique — élimine la dérive A/V des jointures concat en 24/7 (fallback playlist automatique si absent/périmé).
+- **Durcissement G0D-PRÆTOR** : systemd `ProtectProc=invisible` + isolation capacités/noyau, `-rw_timeout 15000000` RTMP, validation stricte des horaires (`scheduler.sh`), garde-fou `.conf` non guillemettée, **56/56 tests validés** (`verify-and-pack.mjs`, portable Windows/Linux).
 
 ## Contenu du dépôt
 - [`stream-kit/`](stream-kit/) : les 15 fichiers prêts à installer sur Ubuntu 22.04 / 24.04 (LF strict).
-- [`stream-kit-v2.2-praetor.tar.gz`](stream-kit-v2.2-praetor.tar.gz) : archive de déploiement prête pour `scp`.
-- [`verify-and-pack.mjs`](verify-and-pack.mjs) : harnais de vérification (Node.js ESM natif, 0 dépendance NPM) — 51 tests automatisés (LF, `bash -n`, horaires, LUFS, pixels logo/bandeau, HTTP heartbeat, boucle FLV).
+- [`verify-and-pack.mjs`](verify-and-pack.mjs) : harnais de vérification portable Windows/Linux (Node.js ESM natif, 0 dépendance NPM) — 56 tests automatisés (LF, `bash -n`, horaires, LUFS + chemin 2 passes réel, pixels logo/bandeau, HTTP heartbeat, boucle FLV, `loop.ts` + fallback) ; génère l'archive de déploiement `stream-kit-v2.2-praetor.tar.gz`.
+- [`.github/workflows/ci.yml`](.github/workflows/ci.yml) : CI GitHub Actions — shellcheck + les 56 tests sur Ubuntu à chaque push/PR ; l'archive est publiée en artifact (et en release sur tag `v*`). Elle n'est plus versionnée dans le dépôt (zéro dérive archive ↔ scripts).
 - [`PRAETOR-AUDIT-REPORT.md`](PRAETOR-AUDIT-REPORT.md) : rapport d'audit sécurité & correctifs v2 → v2.2.
 - [`CODE-SOURCE-COMPLET.md`](CODE-SOURCE-COMPLET.md) : spécification d'origine v2.
 
 ## Déploiement rapide sur Hostinger KVM 2
 
 ```bash
-# 1. Copier l'archive sur le VPS
-scp stream-kit-v2.2-praetor.tar.gz root@IP_DU_VPS:/root/
+# Option A — directement depuis le dépôt (aucune archive nécessaire)
+ssh root@IP_DU_VPS "git clone https://github.com/origguard/live-streaming-project-.git /root/live-streaming && sudo bash /root/live-streaming/stream-kit/install.sh"
 
-# 2. Décompresser et installer (idempotent, migre automatiquement v1/v2 -> ch1)
+# Option B — archive locale (générée par `node verify-and-pack.mjs`, ou artifact CI / release GitHub)
+scp stream-kit-v2.2-praetor.tar.gz root@IP_DU_VPS:/root/
 ssh root@IP_DU_VPS "tar xzf /root/stream-kit-v2.2-praetor.tar.gz -C /root/ && sudo bash /root/stream-kit/install.sh"
 ```
+
+Installation idempotente ; migration automatique v1/v2 → canal `ch1`.
 
 Documentation complète d'exploitation : [`stream-kit/README.md`](stream-kit/README.md).
