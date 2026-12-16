@@ -7,7 +7,10 @@
  *           S1 loudnorm 2 passes mesuré en LUFS, S2 logo+bandeau vérifiés au pixel,
  *           S3 heartbeat reçu par un vrai serveur HTTP, boucle -c copy FLV,
  *           loop.ts pré-muxé (couture unique) + préférence/fallback run.sh,
- *           packaging tar.gz.
+ *           validation stricte LIMIT/RW_TIMEOUT (run.sh), anti-collision slugs +
+ *           garde disque + sources processed/ (normalize.sh), alerte loop.ts
+ *           périmé + anti-spam Telegram (watchdog.sh), backup --encrypt + logos
+ *           (streamctl), packaging tar.gz.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -288,6 +291,178 @@ try {
   }
   if (hbHits >= 1) ok(`S3 Heartbeat reçu par le serveur HTTP réel (${hbHits} requête sur /ping)`);
   else fail('S3 Heartbeat HTTP', `hbHits=${hbHits}`);
+
+  // 4h. run.sh : validation stricte LIMIT / RW_TIMEOUT (entiers exigés)
+  console.log('\n4h) run.sh : validation stricte LIMIT / RW_TIMEOUT :');
+  const runValidate = (env) => runBash(`${env} RTMP_URL=x PLAYLIST="${toPosix(plPath)}" bash "${kitPosix}/run.sh" ch1-youtube 2>&1; echo "RC=$?"`);
+  const badLimitS = runValidate('LIMIT=28200s');
+  if (badLimitS.includes('RC=1') && badLimitS.includes('LIMIT invalide')) {
+    ok('run.sh rejette LIMIT=28200s (l\'arrêt propre Facebook ne peut plus être désactivé en silence)');
+  } else fail('run.sh LIMIT=28200s', badLimitS.slice(0, 200));
+  const badLimitA = runValidate('LIMIT=abc');
+  if (badLimitA.includes('RC=1') && badLimitA.includes('LIMIT invalide')) ok('run.sh rejette LIMIT=abc');
+  else fail('run.sh LIMIT=abc', badLimitA.slice(0, 200));
+  const badRw = runValidate('RW_TIMEOUT=15s');
+  if (badRw.includes('RC=1') && badRw.includes('RW_TIMEOUT invalide')) ok('run.sh rejette RW_TIMEOUT=15s');
+  else fail('run.sh RW_TIMEOUT=15s', badRw.slice(0, 200));
+  const zeros = runValidate('LIMIT=0 RW_TIMEOUT=0 FFMPEG_BIN=/usr/bin/true');
+  if (zeros.includes('RC=0')) ok('run.sh accepte LIMIT=0 / RW_TIMEOUT=0 (désactivation explicite)');
+  else fail('run.sh LIMIT=0 / RW_TIMEOUT=0', zeros.slice(0, 200));
+
+  // 4i. normalize.sh : anti-collision slugs, garde disque, sources processed/
+  console.log('\n4i) normalize.sh : anti-collision, garde disque, sources processed/ :');
+  const ch2Inc = path.join(ch2Base, 'incoming');
+  const ch2Lib = path.join(ch2Base, 'library');
+  const tiny = (name) => execFileSync('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=green:s=160x120:d=0.5', '-c:v', 'libx264', path.join(ch2Inc, name)]);
+  const normCh2 = (extra = '') => runBash(`STREAM_DIR="${tmpPosix}/var" CONF_DIR="${tmpPosix}/etc" ${extra} bash "${kitPosix}/normalize.sh" ch2 2>&1`);
+  const libCount = () => fs.readdirSync(ch2Lib).filter(n => n.endsWith('.mp4')).length;
+  tiny('a b.mp4'); tiny('a_b.mp4');
+  const normColl = normCh2();
+  const hAb = crypto.createHash('sha256').update('a_b.mp4').digest('hex').slice(0, 8);
+  if (fs.existsSync(path.join(ch2Lib, 'a_b.mp4')) && fs.existsSync(path.join(ch2Lib, `a_b-${hAb}.mp4`)) && normColl.includes('collision de nom')) {
+    ok(`Anti-collision : "a b.mp4" et "a_b.mp4" -> 2 fichiers distincts (suffixe ${hAb}, plus d'ignorance silencieuse)`);
+  } else fail('Anti-collision slugs', normColl.slice(0, 300));
+  const nBefore = libCount();
+  const rerun = normCh2();
+  if (libCount() === nBefore && (rerun.match(/déjà normalisé/g) || []).length >= 2) {
+    ok('Idempotent : re-run ne ré-encode rien (provenance library/.sources/)');
+  } else fail('Idempotence normalize', `count=${libCount()} (avant ${nBefore})`);
+  const procDir = path.join(ch2Inc, 'processed');
+  const movedOk = ['a b.mp4', 'a_b.mp4', '01_gris.mp4'].every(n => fs.existsSync(path.join(procDir, n)))
+    && fs.readdirSync(ch2Inc).filter(n => n.endsWith('.mp4')).length === 0;
+  if (movedOk) ok('Sources traitées déplacées vers incoming/processed/ (rien n\'est supprimé)');
+  else fail('Sources processed/', fs.readdirSync(ch2Inc).join(','));
+  fs.rmSync(path.join(ch2Lib, '.sources', 'a_b.src'));
+  normCh2();
+  const adoptedMap = path.join(ch2Lib, '.sources', 'a_b.src');
+  if (fs.existsSync(adoptedMap) && fs.readFileSync(adoptedMap, 'utf8').trim() === 'a b.mp4' && libCount() === nBefore) {
+    ok('Fichier hérité sans provenance : adopté sans ré-encodage (migration douce)');
+  } else fail('Adoption fichier hérité');
+  tiny('c.mp4');
+  normCh2('PURGE_SOURCES=true');
+  if (fs.existsSync(path.join(ch2Lib, 'c.mp4')) && !fs.existsSync(path.join(ch2Inc, 'c.mp4')) && !fs.existsSync(path.join(procDir, 'c.mp4'))) {
+    ok('PURGE_SOURCES=true : source supprimée après normalisation (disque libéré)');
+  } else fail('PURGE_SOURCES=true');
+  tiny('d.mp4');
+  const diskOut = runBash(`STREAM_DIR="${tmpPosix}/var" CONF_DIR="${tmpPosix}/etc" MIN_FREE_MB=99999999 bash "${kitPosix}/normalize.sh" ch2 2>&1; echo "RC=$?"`);
+  if (diskOut.includes('RC=1') && diskOut.includes('espace disque insuffisant')
+      && !fs.existsSync(path.join(ch2Lib, 'd.mp4')) && fs.existsSync(path.join(ch2Inc, 'd.mp4'))) {
+    ok('Garde disque : encodage refusé si espace insuffisant (MIN_FREE_MB), source conservée');
+  } else fail('Garde disque normalize', diskOut.slice(0, 300));
+
+  // 4j. watchdog.sh : alerte loop.ts périmé + anti-spam Telegram (stubs systemctl/curl/logger)
+  console.log('\n4j) watchdog.sh : alerte loop.ts périmé + anti-spam Telegram :');
+  const stubDir = path.join(tmpRoot, 'stub-bin');
+  const stubLog = path.join(tmpRoot, 'stub-log');
+  fs.mkdirSync(stubDir); fs.mkdirSync(stubLog);
+  const writeStub = (name, body) => {
+    const p = path.join(stubDir, name);
+    fs.writeFileSync(p, body, 'utf8');
+    fs.chmodSync(p, 0o755);
+  };
+  // MainPID=0 -> /proc/0 absent -> cpu=0 : le détecteur "flux figé" reste inactif,
+  // on isole précisément l'alerte loop.ts et le cooldown.
+  writeStub('systemctl', `#!/usr/bin/env bash
+case "$1" in
+  is-active) echo active ;;
+  show) case "$*" in *MainPID*) echo 0 ;; *) echo 0 ;; esac ;;
+  restart) echo "restart $*" >> "${toPosix(stubLog)}/restarts.log" ;;
+esac
+exit 0
+`);
+  writeStub('curl', `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "${toPosix(stubLog)}/curl.log"
+exit 0
+`);
+  writeStub('logger', `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "${toPosix(stubLog)}/journal.log"
+exit 0
+`);
+  const etc2 = path.join(tmpRoot, 'etc2');
+  fs.mkdirSync(path.join(etc2, 'channels'), { recursive: true });
+  const wdEnv = path.join(etc2, 'watchdog.env');
+  const wdConf = (cooldown) => fs.writeFileSync(wdEnv, `TELEGRAM_BOT_TOKEN=testtoken\nTELEGRAM_CHAT_ID=123\nALERT_COOLDOWN_S=${cooldown}\n`, 'utf8');
+  fs.writeFileSync(path.join(etc2, 'channels', 'ch1-youtube.env'), `RTMP_URL=rtmp://example.invalid/live/cle\nPLAYLIST=${toPosix(plPath)}\n`, 'utf8');
+  wdConf(3600);
+  const wdRun = () => runBash(`PATH="${toPosix(stubDir)}:$PATH" STREAM_DIR="${tmpPosix}/var" CONF_DIR="${toPosix(etc2)}" bash "${kitPosix}/watchdog.sh" 2>&1 || true`);
+  const curlLog = path.join(stubLog, 'curl.log');
+  const curlCount = () => fs.existsSync(curlLog) ? fs.readFileSync(curlLog, 'utf8').trim().split('\n').filter(Boolean).length : 0;
+  const journalAlerts = () => fs.existsSync(path.join(stubLog, 'journal.log'))
+    ? fs.readFileSync(path.join(stubLog, 'journal.log'), 'utf8').split('\n').filter(l => l.includes('ALERTE')).length : 0;
+  // loop.ts est périmé ici (mtime passé par le test fallback 4e-bis) -> alerte attendue
+  wdRun();
+  const curlTxt = fs.existsSync(curlLog) ? fs.readFileSync(curlLog, 'utf8') : '';
+  if (curlCount() === 1 && curlTxt.includes('loop.ts') && curlTxt.includes('make-playlist.sh ch1')) {
+    ok('Watchdog : loop.ts périmé pendant la diffusion -> alerte Telegram avec remède (make-playlist.sh)');
+  } else fail('Alerte loop.ts périmé', `envois=${curlCount()}`);
+  wdRun();
+  if (curlCount() === 1 && journalAlerts() >= 2) {
+    ok('Anti-spam : 2e contrôle -> pas de nouvel envoi Telegram (cooldown), journal complet');
+  } else fail('Anti-spam cooldown', `envois=${curlCount()}, journal=${journalAlerts()}`);
+  wdConf(0);
+  wdRun();
+  if (curlCount() === 2) ok('ALERT_COOLDOWN_S=0 : aucune limitation (nouvel envoi)');
+  else fail('Cooldown 0', `envois=${curlCount()}`);
+  const future = new Date(Date.now() + 120000);
+  fs.utimesSync(loopTs, future, future);
+  fs.rmSync(path.join(tmpRoot, 'var', 'watchdog.state'), { force: true });
+  wdConf(3600);
+  wdRun();
+  if (curlCount() === 2) ok('loop.ts frais : aucune alerte fallback (pas de faux positif)');
+  else fail('loop.ts frais', `envois=${curlCount()}`);
+
+  // 4k. streamctl backup : logos inclus + chiffrement --encrypt (age, fallback gpg)
+  console.log('\n4k) streamctl backup : logos + chiffrement --encrypt :');
+  const bk1 = path.join(tmpRoot, 'bk1');
+  runBash(`STREAM_DIR="${tmpPosix}/var" CONF_DIR="${tmpPosix}/etc" bash "${kitPosix}/streamctl" backup "${toPosix(bk1)}" >/dev/null 2>&1`);
+  const t1 = fs.existsSync(bk1) ? fs.readdirSync(bk1).find(n => n.endsWith('.tar.gz')) : undefined;
+  if (t1 && (fs.statSync(path.join(bk1, t1)).mode & 0o777) === 0o600) ok('backup : archive créée chmod 600');
+  else fail('backup archive chmod 600', String(t1));
+  const listing = t1 ? execFileSync('tar', ['tzf', path.join(bk1, t1)], { encoding: 'utf8' }) : '';
+  if (listing.includes('etc/channels/ch1.conf') && listing.includes('etc/channels/ch1-youtube.env')
+      && listing.includes('var/channels/ch1/playlist.txt') && listing.includes('var/channels/ch2/logo.png')) {
+    ok('backup : configs + playlists + logo.png inclus (identité du canal complète)');
+  } else fail('backup contenu', listing.slice(0, 300));
+  // Stub age : vérifie le câblage (args -p -o, archive claire supprimée, chmod 600)
+  writeStub('age', `#!/usr/bin/env bash
+out=""; prev=""
+for a in "$@"; do if [ "$prev" = "-o" ]; then out="$a"; fi; prev="$a"; done
+for last; do :; done
+cp "$last" "$out"
+`);
+  const bk2 = path.join(tmpRoot, 'bk2');
+  runBash(`PATH="${toPosix(stubDir)}:$PATH" STREAM_DIR="${tmpPosix}/var" CONF_DIR="${tmpPosix}/etc" bash "${kitPosix}/streamctl" backup "${toPosix(bk2)}" --encrypt >/dev/null 2>&1`);
+  const t2 = fs.existsSync(bk2) ? fs.readdirSync(bk2) : [];
+  const ageFile = t2.find(n => n.endsWith('.tar.gz.age'));
+  if (ageFile && !t2.some(n => n.endsWith('.tar.gz')) && (fs.statSync(path.join(bk2, ageFile)).mode & 0o777) === 0o600) {
+    ok('backup --encrypt (age) : archive chiffrée chmod 600, archive claire supprimée');
+  } else fail('backup --encrypt age', t2.join(','));
+  // PATH minimal (sans age/gpg système) + stub gpg -> fallback gpg déterministe.
+  // Wrappers à shebang absolu (pas de ln -s : sous Git Bash, ln -s COPIE le
+  // binaire, ce qui casse les DLL MSYS ; le wrapper exec est portable).
+  const miniTools = 'bash dirname mkdir date tar chmod rm cp gzip';
+  const miniDir = path.join(tmpRoot, 'mini-bin');
+  const miniGDir = path.join(tmpRoot, 'mini-g-bin');
+  fs.mkdirSync(miniDir); fs.mkdirSync(miniGDir);
+  runBash(`BASH_ABS="$(command -v bash)"; for t in ${miniTools}; do T="$(command -v "$t")"; for d in "${toPosix(miniDir)}" "${toPosix(miniGDir)}"; do printf '#!%s\\nexec "%s" "$@"\\n' "$BASH_ABS" "$T" > "$d/$t"; chmod +x "$d/$t"; done; done`);
+  fs.writeFileSync(path.join(miniGDir, 'gpg'), `#!/usr/bin/env bash
+out=""; prev=""
+for a in "$@"; do if [ "$prev" = "--output" ] || [ "$prev" = "-o" ]; then out="$a"; fi; prev="$a"; done
+for last; do :; done
+cp "$last" "$out"
+`, 'utf8');
+  fs.chmodSync(path.join(miniGDir, 'gpg'), 0o755);
+  const bk3 = path.join(tmpRoot, 'bk3');
+  runBash(`PATH="${toPosix(miniGDir)}" STREAM_DIR="${tmpPosix}/var" CONF_DIR="${tmpPosix}/etc" bash "${kitPosix}/streamctl" backup "${toPosix(bk3)}" --encrypt >/dev/null 2>&1`);
+  const t3 = fs.existsSync(bk3) ? fs.readdirSync(bk3) : [];
+  if (t3.some(n => n.endsWith('.tar.gz.gpg')) && !t3.some(n => n.endsWith('.tar.gz'))) {
+    ok('backup --encrypt : fallback gpg si age absent (archive claire supprimée)');
+  } else fail('backup --encrypt fallback gpg', t3.join(','));
+  const bk4 = path.join(tmpRoot, 'bk4');
+  const noTool = runBash(`PATH="${toPosix(miniDir)}" STREAM_DIR="${tmpPosix}/var" CONF_DIR="${tmpPosix}/etc" bash "${kitPosix}/streamctl" backup "${toPosix(bk4)}" --encrypt 2>&1; echo "RC=$?"`);
+  if (noTool.includes('RC=1') && noTool.includes('age') && noTool.includes('gpg') && !fs.existsSync(bk4)) {
+    ok('backup --encrypt sans age ni gpg : erreur explicite, aucune archive créée');
+  } else fail('backup --encrypt sans outil', noTool.slice(0, 300));
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 }

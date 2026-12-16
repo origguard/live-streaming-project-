@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # ============================================================================
-# streamctl — tableau de bord et commandes rapides (v2.1 G0D-PRÆTOR)
+# streamctl — tableau de bord et commandes rapides (v2.2 G0D-PRÆTOR)
 #   streamctl status           : état de tous les canaux (horaire + flux)
 #   streamctl on|off <canal>   : active/désactive le canal (applique immédiatement)
 #   streamctl restart <canal>  : relance les flux du canal (ex : nouvelle playlist)
-#   streamctl backup [dossier] : archive chiffrable (chmod 600) des configs & playlists
+#   streamctl backup [dossier] [--encrypt] : archive chmod 600 des configs,
+#       playlists et logos ; --encrypt chiffre via age (recommandé) ou gpg
+#       (passphrase demandée sur le terminal ; l'archive claire est supprimée)
 # ============================================================================
 set -u
 CONF_DIR="${CONF_DIR:-/etc/stream}"
@@ -13,7 +15,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1091
 . "$DIR/scheduler.sh"   # fournit day_ok / in_window (main non exécuté)
 
-usage() { echo "Usage : streamctl status | on <canal> | off <canal> | restart <canal> | backup [dossier]"; exit 1; }
+usage() { echo "Usage : streamctl status | on <canal> | off <canal> | restart <canal> | backup [dossier] [--encrypt]"; exit 1; }
 cmd="${1:-status}"
 
 case "$cmd" in
@@ -69,15 +71,45 @@ case "$cmd" in
     done
     ;;
   backup)
-    dest_dir="${2:-/root}"
+    shift
+    dest_dir=""; encrypt=false
+    for a in "$@"; do
+      case "$a" in
+        --encrypt) encrypt=true ;;
+        -*) echo "Option inconnue : $a"; usage ;;
+        *) dest_dir="$a" ;;
+      esac
+    done
+    dest_dir="${dest_dir:-/root}"
+    if [ "$encrypt" = true ] && ! command -v age >/dev/null 2>&1 && ! command -v gpg >/dev/null 2>&1; then
+      echo "ERREUR : --encrypt requiert 'age' (recommandé : apt install age) ou 'gpg' (gnupg)." >&2
+      exit 1
+    fi
     mkdir -p "$dest_dir"
     out_tar="$dest_dir/stream-conf-$(date +%F-%H%M%S).tar.gz"
     shopt -s nullglob
     playlists=("$STREAM_DIR"/channels/*/playlist.txt)
+    logos=("$STREAM_DIR"/channels/*/logo.png)
     umask 077
-    tar czf "$out_tar" "$CONF_DIR" "${playlists[@]}" 2>/dev/null
+    tar czf "$out_tar" "$CONF_DIR" "${playlists[@]}" "${logos[@]}" \
+      || { echo "ERREUR : création de l'archive échouée ($out_tar)" >&2; exit 1; }
+    if [ "$encrypt" = true ]; then
+      if command -v age >/dev/null 2>&1; then
+        age -p -o "$out_tar.age" "$out_tar" \
+          || { echo "ERREUR : chiffrement age échoué — archive claire conservée : $out_tar" >&2; exit 1; }
+        rm -f "$out_tar"; out_tar="$out_tar.age"
+      else
+        gpg --symmetric --cipher-algo AES256 --output "$out_tar.gpg" "$out_tar" \
+          || { echo "ERREUR : chiffrement gpg échoué — archive claire conservée : $out_tar" >&2; exit 1; }
+        rm -f "$out_tar"; out_tar="$out_tar.gpg"
+      fi
+    fi
     chmod 600 "$out_tar"
-    echo "Sauvegarde créée (chmod 600) : $out_tar"
+    if [ "$encrypt" = true ]; then
+      echo "Sauvegarde chiffrée créée (chmod 600) : $out_tar"
+    else
+      echo "Sauvegarde créée (chmod 600) : $out_tar"
+    fi
     ;;
   *) usage ;;
 esac

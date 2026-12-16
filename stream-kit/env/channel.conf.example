@@ -25,6 +25,14 @@ ABITRATE=160k
 FPS=30
 PRESET=veryfast
 
+# ===== Disque & sources (normalisation) =====
+# Espace libre minimal exigé avant chaque encodage (Mio) — garde anti-disque-plein.
+MIN_FREE_MB=500
+# Après normalisation réussie, la source est déplacée vers incoming/processed/
+# (rien n'est supprimé ; la ré-normalisation reste possible depuis processed/).
+# true = supprime la source après normalisation (libère le disque).
+PURGE_SOURCES=false
+
 # ===== S1 : Loudness EBU R128 en 2 passes linéaire (-16 LUFS, TP -1.5 dB) =====
 LOUDNORM=true
 

@@ -10,6 +10,12 @@
 #   - S2 : logo PNG auto-dimensionné (H/10, haut droite) + bandeau texte
 #          bas gauche via textfile + expansion=none (aucun échappement fragile)
 #   - Garde anti-valeurs non guillemettées dans <canal>.conf
+#   - Anti-collision : deux sources dont les noms sanitisés coïncident ne sont
+#     plus confondues (provenance dans library/.sources/, suffixe hash sinon)
+#   - Garde disque : espace libre vérifié avant chaque encodage (MIN_FREE_MB)
+#   - Sources traitées déplacées vers incoming/processed/ (rien n'est supprimé ;
+#     PURGE_SOURCES=true pour supprimer et libérer le disque). processed/ est
+#     rescanné : la ré-normalisation (library vidée) reste possible.
 # ============================================================================
 set -euo pipefail
 STREAM_DIR="${STREAM_DIR:-/var/lib/stream}"
@@ -50,7 +56,7 @@ validate_conf "$CONF"
 
 # Réglages : l'environnement gagne sur le .conf
 declare -A OV
-for v in RES VBITRATE ABITRATE FPS PRESET LOUDNORM LOGO BANNER FONTFILE; do
+for v in RES VBITRATE ABITRATE FPS PRESET LOUDNORM LOGO BANNER FONTFILE PURGE_SOURCES MIN_FREE_MB; do
   [ -n "${!v:-}" ] && OV[$v]="${!v}"
 done
 # shellcheck disable=SC1090
@@ -61,6 +67,11 @@ RES="${RES:-1280:720}"; W="${RES%%:*}"; H="${RES##*:}"
 FPS="${FPS:-30}"; VBITRATE="${VBITRATE:-2500k}"; ABITRATE="${ABITRATE:-160k}"
 PRESET="${PRESET:-veryfast}"; LOUDNORM="${LOUDNORM:-true}"
 LOGO="${LOGO:-}"; BANNER="${BANNER:-}"
+PURGE_SOURCES="${PURGE_SOURCES:-false}"
+MIN_FREE_MB="${MIN_FREE_MB:-500}"
+case "$MIN_FREE_MB" in
+  ''|*[!0-9]*) echo "ERREUR : MIN_FREE_MB invalide ('$MIN_FREE_MB') — entier (Mio) attendu" >&2; exit 1 ;;
+esac
 BUF=$(( ${VBITRATE%k} * 2 ))k
 
 # Détection automatique du logo du canal si LOGO est vide
@@ -105,8 +116,8 @@ measure_loudnorm() {
   ' <<< "$json"
 }
 
-IN="$BASE/incoming"; OUT="$BASE/library"
-mkdir -p "$IN" "$OUT"
+IN="$BASE/incoming"; OUT="$BASE/library"; SRCMAP="$OUT/.sources"
+mkdir -p "$IN" "$OUT" "$SRCMAP"
 echo "Canal $CH — ${W}x${H}@${FPS}, vidéo ${VBITRATE}, audio ${ABITRATE}, preset ${PRESET}, loudnorm=${LOUDNORM}, logo=${LOGO:-aucun}, banner=${BANNER:-aucun}"
 shopt -s nullglob
 count=0
@@ -114,7 +125,7 @@ banner_tmp=""
 cleanup() { [ -n "$banner_tmp" ] && rm -f "$banner_tmp" 2>/dev/null || true; }
 trap cleanup EXIT
 
-for f in "$IN"/*; do
+for f in "$IN"/* "$IN/processed"/*; do
   [ -f "$f" ] || continue
   case "${f,,}" in
     *.mp4|*.mkv|*.mov|*.avi|*.webm|*.m4v|*.ts|*.flv) ;;
@@ -123,7 +134,36 @@ for f in "$IN"/*; do
   base="$(basename "$f")"; stem="${base%.*}"
   slug="$(printf '%s' "$stem" | tr -c 'A-Za-z0-9_-' '_' | cut -c1-60)"
   out="$OUT/${slug}.mp4"
-  if [ -e "$out" ]; then echo "   déjà normalisé : $(basename "$out")"; continue; fi
+  if [ -e "$out" ]; then
+    if [ -f "$SRCMAP/$slug.src" ] && [ "$(cat "$SRCMAP/$slug.src")" != "$base" ]; then
+      # Anti-collision : une AUTRE source occupe déjà ce nom sanitisé.
+      # Suffixe = 8 premiers caractères du SHA-256 du nom source (déterministe).
+      h="$(printf '%s' "$base" | sha256sum | cut -c1-8)"
+      echo "   collision de nom : $base -> ${slug}-${h}.mp4 (suffixe anti-collision)"
+      slug="${slug}-${h}"
+      out="$OUT/${slug}.mp4"
+      if [ -e "$out" ]; then echo "   déjà normalisé : $(basename "$out")"; continue; fi
+    else
+      # Même source, ou fichier hérité (pré-anti-collision) sans provenance :
+      # on adopte le fichier existant et on enregistre la provenance.
+      [ -f "$SRCMAP/$slug.src" ] || printf '%s\n' "$base" > "$SRCMAP/$slug.src"
+      echo "   déjà normalisé : $(basename "$out")"; continue
+    fi
+  fi
+
+  # Garde disque : sortie estimée (durée × débit cible + 20 %) + marge d'espace
+  # libre MIN_FREE_MB. Sans durée lisible, estimation conservatrice = 2× source.
+  src_size="$(stat -c %s "$f")"
+  dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f" 2>/dev/null || true)"
+  need="$(awk -v d="$dur" -v vb="${VBITRATE%k}" -v ab="${ABITRATE%k}" -v sz="$src_size" -v floor="$MIN_FREE_MB" 'BEGIN{
+    if (d ~ /^[0-9]+([.][0-9]+)?$/ && d > 0) n = d * (vb + ab) * 125 * 1.2; else n = sz * 2;
+    printf "%.0f", n + floor * 1048576 }')"
+  avail="$(df -B1 --output=avail "$OUT" | tail -1 | tr -d ' ')"
+  if [ "$avail" -lt "$need" ]; then
+    echo "ERREUR : espace disque insuffisant pour normaliser $base (~$((need / 1048576)) Mio requis, marge MIN_FREE_MB=${MIN_FREE_MB} Mio incluse ; $((avail / 1048576)) Mio libres)." >&2
+    echo "         Libérez du disque (sources traitées dans incoming/processed/, option PURGE_SOURCES=true) puis relancez." >&2
+    exit 1
+  fi
 
   echo ">> Normalisation : $base  ->  $(basename "$out")"
   args=(-y -hide_banner -loglevel error -stats -i "$f")
@@ -205,8 +245,29 @@ for f in "$IN"/*; do
     -movflags +faststart "${out}.part.mp4"
   mv "${out}.part.mp4" "$out"
   [ "${EUID:-1}" -eq 0 ] && chown stream:stream "$out" 2>/dev/null || true
+  printf '%s\n' "$base" > "$SRCMAP/$slug.src"
+
+  # Source traitée : supprimée (PURGE_SOURCES=true) ou déplacée vers processed/
+  if [ "${PURGE_SOURCES,,}" = "true" ]; then
+    rm -f -- "$f"
+    echo "   source supprimée (PURGE_SOURCES=true) : $base"
+  else
+    case "$f" in
+      "$IN/processed/"*) ;;   # déjà dans processed/ (ré-normalisation)
+      *)
+        mkdir -p "$IN/processed"
+        dest="$IN/processed/$base"
+        [ -e "$dest" ] && dest="$IN/processed/$(date +%s)-$base"
+        mv -- "$f" "$dest"
+        ;;
+    esac
+  fi
   [ -n "$banner_tmp" ] && { rm -f "$banner_tmp"; banner_tmp=""; }
   count=$((count+1))
 done
+if [ "${EUID:-1}" -eq 0 ]; then
+  chown -R stream:stream "$SRCMAP" 2>/dev/null || true
+  [ -d "$IN/processed" ] && chown -R stream:stream "$IN/processed" 2>/dev/null || true
+fi
 echo "Terminé : $count nouveau(x) fichier(s) dans $OUT"
 echo "Pensez à régénérer la playlist : /opt/stream/make-playlist.sh $CH"

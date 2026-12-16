@@ -6,8 +6,12 @@
 #  2) redémarrages répétés (NRestarts en hausse)          -> alerte
 #  3) trafic sortant mensuel proche du quota (vnstat)     -> alerte
 #  4) S3 : heartbeat « serveur mort » (HEARTBEAT_URL)     -> ping de vie
+#  5) loop.ts absent/périmé pendant la diffusion          -> alerte fallback
+#     concat (dérive A/V possible en 24/7) -> make-playlist.sh à relancer
 # Les services arrêtés HORS plage horaire sont normaux : aucune alerte.
 # Alertes : journal (journalctl -t stream-watchdog) + Telegram si configuré.
+# Anti-spam : ALERT_COOLDOWN_S (défaut 3600 s) limite les envois Telegram par
+# type d'alerte ; le journal, lui, conserve TOUTES les alertes.
 # ============================================================================
 set -u
 CONF_DIR="${CONF_DIR:-/etc/stream}"
@@ -19,17 +23,10 @@ HEALTHCHECK_URL=""
 # shellcheck disable=SC1090
 [ -r "$CONF_DIR/watchdog.env" ] && . "$CONF_DIR/watchdog.env"
 HB_URL="${HEARTBEAT_URL:-${HEALTHCHECK_URL:-}}"
+ALERT_COOLDOWN_S="${ALERT_COOLDOWN_S:-3600}"
+[[ "$ALERT_COOLDOWN_S" =~ ^[0-9]+$ ]] || ALERT_COOLDOWN_S=3600
 
 log()   { logger -t stream-watchdog -- "$*" 2>/dev/null || echo "$*"; }
-alert() {
-  log "ALERTE : $*"
-  if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
-    curl -fsS -m 15 -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-      --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
-      --data-urlencode "text=[$(hostname)] $*" >/dev/null 2>&1 \
-      || log "envoi Telegram échoué"
-  fi
-}
 
 touch "$STATE" 2>/dev/null || STATE=/tmp/stream-watchdog.state
 touch "$STATE"
@@ -41,6 +38,31 @@ set_state() {
   printf '%s %s %s %s\n' "$1" "$2" "$3" "$4" >> "$tmp"
   mv "$tmp" "$STATE"
 }
+
+# alert <clé> <message> : journal toujours ; Telegram au plus 1 envoi par clé
+# toutes les ALERT_COOLDOWN_S secondes (anti-spam en cas de crash-loop).
+alert() {
+  local key="$1"; shift
+  log "ALERTE : $*"
+  [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] || return 0
+  local now last
+  now="$(date +%s)"
+  last="$(get_state "alert:$key" | awk '{print $2}')"
+  [[ "$last" =~ ^[0-9]+$ ]] || last=0
+  if [ "$((now - last))" -lt "$ALERT_COOLDOWN_S" ]; then
+    return 0
+  fi
+  if curl -fsS -m 15 -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+    --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+    --data-urlencode "text=[$(hostname)] $*" >/dev/null 2>&1; then
+    set_state "alert:$key" "$now" 0 0
+  else
+    log "envoi Telegram échoué"
+  fi
+}
+
+# Retire d'éventuels guillemets autour d'une valeur lue dans un .env
+unquote() { local v="$1"; v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"; printf '%s' "$v"; }
 
 shopt -s nullglob
 for envf in "$CONF_DIR"/channels/*.env; do
@@ -58,17 +80,28 @@ for envf in "$CONF_DIR"/channels/*.env; do
     continue
   fi
 
+  # loop.ts absent/périmé pendant la diffusion -> run.sh utilise le fallback
+  # playlist concat (dérive A/V possible en 24/7) : le rendre visible.
+  out="$(basename "$envf" .env)"; ch="${out%%-*}"
+  pl="$(unquote "$(sed -n 's/^PLAYLIST=//p' "$envf" | tail -n1)")"
+  pl="${pl:-$STREAM_DIR/channels/$ch/playlist.txt}"
+  lp="$(unquote "$(sed -n 's/^LOOP=//p' "$envf" | tail -n1)")"
+  lp="${lp:-$(dirname "$pl")/loop.ts}"
+  if [ ! -s "$lp" ] || [ "$pl" -nt "$lp" ]; then
+    alert "loop-$ch" "$out : loop.ts absent ou périmé -> fallback playlist concat (dérive A/V possible en 24/7). Régénérez : /opt/stream/make-playlist.sh $ch puis streamctl restart $ch"
+  fi
+
   # Extraction robuste de utime+stime (champs 14+15, soit 12+13 après ") ")
   cpu="$(awk -F') ' '{print $2}' "/proc/$pid/stat" 2>/dev/null | awk '{print $12+$13}' 2>/dev/null || echo 0)"
   [ -n "$cpu" ] || cpu=0
   # Flux figé : même PID, compteur CPU strictement identique au contrôle précédent
   if [ -n "$prev_pid" ] && [ "$pid" = "$prev_pid" ] \
      && [ -n "$prev_cpu" ] && [ "$cpu" = "$prev_cpu" ] && [ "$prev_cpu" != "0" ]; then
-    alert "Flux figé détecté sur $s (aucune activité CPU depuis 5 min) -> redémarrage"
+    alert "frozen-$s" "Flux figé détecté sur $s (aucune activité CPU depuis 5 min) -> redémarrage"
     systemctl restart "$s"
   fi
   if [ -n "$prev_nr" ] && [ "$nr" -gt "$prev_nr" ] 2>/dev/null; then
-    alert "$s a redémarré $((nr - prev_nr)) fois depuis le dernier contrôle"
+    alert "restarts-$s" "$s a redémarré $((nr - prev_nr)) fois depuis le dernier contrôle"
   fi
   set_state "$s" "$pid" "$cpu" "$nr"
 done
@@ -93,7 +126,7 @@ except Exception:
     pass
 ' "$iface" 2>/dev/null || true)"
   if [ -n "$txgb" ] && [ "$txgb" -ge "$BW_LIMIT_GB" ] 2>/dev/null; then
-    alert "Trafic sortant du mois : ${txgb} GB (seuil : ${BW_LIMIT_GB} GB) — surveillez le quota Hostinger"
+    alert "quota" "Trafic sortant du mois : ${txgb} GB (seuil : ${BW_LIMIT_GB} GB) — surveillez le quota Hostinger"
   fi
 fi
 

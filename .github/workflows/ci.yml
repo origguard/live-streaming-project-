@@ -30,7 +30,7 @@ jobs:
         continue-on-error: true
         run: shellcheck stream-kit/*.sh stream-kit/streamctl
 
-      - name: Harnais de vérification (56 tests) + packaging
+      - name: Harnais de vérification (75 tests) + packaging
         run: node verify-and-pack.mjs
 
       - name: Archive de déploiement (artifact)
