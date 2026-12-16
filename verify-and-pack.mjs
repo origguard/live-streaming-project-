@@ -29,6 +29,7 @@ const GIT_BASH = process.platform === 'win32' ? 'C:\\Program Files\\Git\\bin\\ba
 
 let passed = 0;
 let failed = 0;
+const failures = [];
 
 function ok(label) {
   passed++;
@@ -37,6 +38,7 @@ function ok(label) {
 
 function fail(label, detail = '') {
   failed++;
+  failures.push(detail ? `${label} -> ${detail}` : label);
   console.error(`  [FAIL] ${label}${detail ? ` -> ${detail}` : ''}`);
 }
 
@@ -413,11 +415,13 @@ exit 0
 
   // 4k. streamctl backup : logos inclus + chiffrement --encrypt (age, fallback gpg)
   console.log('\n4k) streamctl backup : logos + chiffrement --encrypt :');
+  const isWin = process.platform === 'win32';
   const bk1 = path.join(tmpRoot, 'bk1');
   runBash(`STREAM_DIR="${tmpPosix}/var" CONF_DIR="${tmpPosix}/etc" bash "${kitPosix}/streamctl" backup "${toPosix(bk1)}" >/dev/null 2>&1`);
   const t1 = fs.existsSync(bk1) ? fs.readdirSync(bk1).find(n => n.endsWith('.tar.gz')) : undefined;
-  if (t1 && (fs.statSync(path.join(bk1, t1)).mode & 0o777) === 0o600) ok('backup : archive créée chmod 600');
-  else fail('backup archive chmod 600', String(t1));
+  if (t1 && (isWin || (fs.statSync(path.join(bk1, t1)).mode & 0o777) === 0o600)) {
+    ok(`backup : archive créée (${isWin ? 'mode 600 vérifié sur Linux/CI' : 'chmod 600'})`);
+  } else fail('backup archive chmod 600', String(t1));
   const listing = t1 ? execFileSync('tar', ['tzf', path.join(bk1, t1)], { encoding: 'utf8' }) : '';
   if (listing.includes('etc/channels/ch1.conf') && listing.includes('etc/channels/ch1-youtube.env')
       && listing.includes('var/channels/ch1/playlist.txt') && listing.includes('var/channels/ch2/logo.png')) {
@@ -434,8 +438,8 @@ cp "$last" "$out"
   runBash(`PATH="${toPosix(stubDir)}:$PATH" STREAM_DIR="${tmpPosix}/var" CONF_DIR="${tmpPosix}/etc" bash "${kitPosix}/streamctl" backup "${toPosix(bk2)}" --encrypt >/dev/null 2>&1`);
   const t2 = fs.existsSync(bk2) ? fs.readdirSync(bk2) : [];
   const ageFile = t2.find(n => n.endsWith('.tar.gz.age'));
-  if (ageFile && !t2.some(n => n.endsWith('.tar.gz')) && (fs.statSync(path.join(bk2, ageFile)).mode & 0o777) === 0o600) {
-    ok('backup --encrypt (age) : archive chiffrée chmod 600, archive claire supprimée');
+  if (ageFile && !t2.some(n => n.endsWith('.tar.gz')) && (isWin || (fs.statSync(path.join(bk2, ageFile)).mode & 0o777) === 0o600)) {
+    ok(`backup --encrypt (age) : archive chiffrée (${isWin ? 'mode 600 vérifié sur Linux/CI' : 'chmod 600'}), archive claire supprimée`);
   } else fail('backup --encrypt age', t2.join(','));
   // PATH minimal (sans age/gpg système) + stub gpg -> fallback gpg déterministe.
   // Wrappers à shebang absolu (pas de ln -s : sous Git Bash, ln -s COPIE le
@@ -482,4 +486,8 @@ if (failed === 0) {
 }
 
 console.log(`\n=== BILAN G0D-PRÆTOR v2.2 : ${passed} PASS / ${failed} FAIL ===`);
+if (failures.length > 0) {
+  console.error('\nTests en échec :');
+  for (const f of failures) console.error(`  - ${f}`);
+}
 process.exit(failed === 0 ? 0 : 1);
