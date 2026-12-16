@@ -1,0 +1,56 @@
+# Kit Streaming 24/7 — v2.2 (G0D-PRÆTOR Ultimate)
+
+Diffusion en boucle multi-canaux vers **YouTube (RTMP)** et **Facebook (RTMPS)** sur VPS Hostinger KVM 2 (2 vCPU, 8 Go RAM, 100 Go NVMe, 8 To/mois).
+
+## Architecture Zero-Transcode & Nouveautés v2.2
+1. **S1 · Loudness EBU R128 en 2 passes linéaire** (`LOUDNORM=true` par défaut) : mesure audio passe 1 → gain linéaire exact à **−16,0 LUFS** (`linear=true`), sans pompage dynamique. Les pistes silencieuses sont détectées et préservées.
+2. **S2 · Habillage incrusté à la normalisation** :
+   - **Logo PNG** : transparence gérée, hauteur auto = `H/10`, coin supérieur droit. Déposez simplement `/var/lib/stream/channels/<ch>/logo.png` (détecté automatiquement).
+   - **Bandeau texte** : coin inférieur gauche, fond semi-transparent, police DejaVu (`fonts-dejavu-core`), lu via `textfile` + `expansion=none` (caractères `%`, `:`, `—`, `24/7` acceptés littéralement). **Guillemets obligatoires dans `.conf`** : `BANNER="EN DIRECT"`.
+3. **S3 · Heartbeat « serveur mort »** : configurez `HEARTBEAT_URL=` dans `/etc/stream/watchdog.env` (healthchecks.io ou Uptime Kuma en mode Push, période 5 min, grâce 10 min).
+4. **S4 · Sauvegarde chiffrable** : `streamctl backup [dossier]` génère une archive `chmod 600` des configs et playlists.
+5. **Durcissement G0D-PRÆTOR** : systemd `ProtectProc=invisible` + isolation noyau/capacités, `-rw_timeout 15000000` RTMP, validation stricte `scheduler.sh` (rejet `24:01`–`24:59`), garde-fou `.conf` non guillemettée.
+
+## Déploiement rapide sur Hostinger KVM 2 (Ubuntu 22.04 / 24.04)
+
+```powershell
+# Depuis votre PC Windows (PowerShell) :
+scp "C:\Users\Unlocker\Desktop\LIVE SRTREAMING PROJECT\stream-kit-v2.2-praetor.tar.gz" root@IP_DU_VPS:/root/
+```
+
+```bash
+# Sur le VPS (SSH) :
+tar xzf /root/stream-kit-v2.2-praetor.tar.gz -C /root/
+sudo bash /root/stream-kit/install.sh
+```
+
+## Activation rapide (S1, S2, S3)
+
+```bash
+# S1 : actif par défaut (LOUDNORM=true dans ch1.conf)
+# S2 : logo + bandeau
+scp logo.png root@IP_DU_VPS:/var/lib/stream/channels/ch1/logo.png
+#      Dans /etc/stream/channels/ch1.conf : BANNER="EN DIRECT 100% — 24/7"
+# S3 : dans /etc/stream/watchdog.env : HEARTBEAT_URL=https://hc-ping.com/VOTRE-UUID
+```
+
+### Ré-appliquer S1/S2 sur une bibliothèque déjà normalisée
+```bash
+rm -f /var/lib/stream/channels/ch1/library/*.mp4
+/opt/stream/normalize.sh ch1
+/opt/stream/make-playlist.sh ch1
+streamctl restart ch1
+```
+
+## Commandes d'exploitation
+
+| Action | Commande |
+|---|---|
+| Tableau de bord | `streamctl status` |
+| Couper / rallumer un canal | `streamctl off ch1` / `streamctl on ch1` |
+| Appliquer une nouvelle playlist | `streamctl restart ch1` |
+| Sauvegarder configs + playlists (`chmod 600`) | `streamctl backup` |
+| Ajouter un canal | `/opt/stream/add-channel.sh ch2` |
+| Logs d'un flux | `journalctl -u stream@ch1-youtube -f` |
+| Logs ordonnanceur / sonde | `journalctl -t stream-scheduler` / `-t stream-watchdog` |
+| Trafic mensuel | `vnstat -m` |

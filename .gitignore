@@ -1,0 +1,10 @@
+# Secrets (ne jamais commiter de vraies clés RTMP/RTMPS ou Telegram)
+*.env
+!*.env.example
+
+# Anciennes archives / fichiers temporaires
+stream-kit-v2.1-praetor.tar.gz
+*.part.mp4
+*.log
+.DS_Store
+Thumbs.db

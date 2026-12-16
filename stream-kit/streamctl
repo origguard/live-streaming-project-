@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# ============================================================================
+# streamctl — tableau de bord et commandes rapides (v2.1 G0D-PRÆTOR)
+#   streamctl status           : état de tous les canaux (horaire + flux)
+#   streamctl on|off <canal>   : active/désactive le canal (applique immédiatement)
+#   streamctl restart <canal>  : relance les flux du canal (ex : nouvelle playlist)
+#   streamctl backup [dossier] : archive chiffrable (chmod 600) des configs & playlists
+# ============================================================================
+set -u
+CONF_DIR="${CONF_DIR:-/etc/stream}"
+STREAM_DIR="${STREAM_DIR:-/var/lib/stream}"
+DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+. "$DIR/scheduler.sh"   # fournit day_ok / in_window (main non exécuté)
+
+usage() { echo "Usage : streamctl status | on <canal> | off <canal> | restart <canal> | backup [dossier]"; exit 1; }
+cmd="${1:-status}"
+
+case "$cmd" in
+  status)
+    shopt -s nullglob
+    confs=("$CONF_DIR"/channels/*.conf)
+    if [ "${#confs[@]}" -eq 0 ]; then
+      echo "Aucun canal. Créez-en un : /opt/stream/add-channel.sh ch1"; exit 0
+    fi
+    for conf in "${confs[@]}"; do
+      ch="$(basename "$conf" .conf)"
+      (
+        ENABLED=true; SCHEDULE="24/7"; DAYS="*"; TIMEZONE="Europe/Paris"
+        # shellcheck disable=SC1090
+        . "$conf"
+        now=$(( 10#$(TZ="$TIMEZONE" date +%H)*60 + 10#$(TZ="$TIMEZONE" date +%M) ))
+        dow="$(TZ="$TIMEZONE" date +%u)"
+        want="ARRÊT"
+        if [ "${ENABLED,,}" = "true" ]; then
+          in_window "$SCHEDULE" "$DAYS" "$now" "$dow" && want="DIFFUSION"
+        fi
+        echo "Canal $ch — ENABLED=$ENABLED  horaire=$SCHEDULE  jours=$DAYS  tz=$TIMEZONE  → attendu : $want"
+        for envf in "$CONF_DIR/channels/$ch"-*.env; do
+          out="$(basename "$envf" .env)"
+          st="$(systemctl is-active "stream@$out" 2>/dev/null || echo inconnu)"
+          mark="·"; [ "$st" = "active" ] && mark="▶"
+          printf "   %s %-24s %s\n" "$mark" "$out" "$st"
+        done
+      )
+    done
+    ;;
+  on|off)
+    ch="${2:-}"; [ -n "$ch" ] || usage
+    conf="$CONF_DIR/channels/$ch.conf"
+    [ -f "$conf" ] || { echo "Canal inconnu : $ch"; exit 1; }
+    val=true; [ "$cmd" = "off" ] && val=false
+    if grep -q '^ENABLED=' "$conf"; then
+      sed -i "s/^ENABLED=.*/ENABLED=$val/" "$conf"
+    else
+      printf '\nENABLED=%s\n' "$val" >> "$conf"
+    fi
+    bash "$DIR/scheduler.sh"
+    echo "Canal $ch : ENABLED=$val (appliqué immédiatement)."
+    ;;
+  restart)
+    ch="${2:-}"; [ -n "$ch" ] || usage
+    shopt -s nullglob
+    envs=("$CONF_DIR/channels/$ch"-*.env)
+    [ "${#envs[@]}" -gt 0 ] || { echo "Canal inconnu : $ch"; exit 1; }
+    for envf in "${envs[@]}"; do
+      out="$(basename "$envf" .env)"
+      systemctl restart "stream@$out" && echo "relancé : stream@$out"
+    done
+    ;;
+  backup)
+    dest_dir="${2:-/root}"
+    mkdir -p "$dest_dir"
+    out_tar="$dest_dir/stream-conf-$(date +%F-%H%M%S).tar.gz"
+    shopt -s nullglob
+    playlists=("$STREAM_DIR"/channels/*/playlist.txt)
+    umask 077
+    tar czf "$out_tar" "$CONF_DIR" "${playlists[@]}" 2>/dev/null
+    chmod 600 "$out_tar"
+    echo "Sauvegarde créée (chmod 600) : $out_tar"
+    ;;
+  *) usage ;;
+esac

@@ -1,0 +1,4 @@
+# Horaires de diffusion : applique l'état désiré de chaque canal chaque minute
+* * * * * root /opt/stream/scheduler.sh >/dev/null 2>&1
+# Sonde : flux figé, redémarrages, quota trafic, healthcheck — toutes les 5 minutes
+*/5 * * * * root /opt/stream/watchdog.sh >/dev/null 2>&1

@@ -1,0 +1,39 @@
+# ===== Canal __CH__ — configuration =====
+
+# Canal actif (true/false). Commande rapide : streamctl on|off __CH__
+ENABLED=true
+
+# Plage horaire de diffusion :
+#   HH:MM-HH:MM   ex : 06:00-23:00 ; peut traverser minuit : 20:00-02:00
+#   24/7          diffusion continue
+#   off           éteint
+SCHEDULE=06:00-23:00
+
+# Jours actifs : * = tous ; 1=lundi ... 7=dimanche ; listes/plages : 1-5 ; 6,7 ; 1-5,7
+# Pour une plage traversant minuit, le jour compte au DÉBUT de la plage
+# (DAYS=5 + 20:00-02:00 = vendredi 20h -> samedi 02h).
+DAYS=*
+
+# Fuseau horaire de la plage (liste : timedatectl list-timezones)
+TIMEZONE=Europe/Paris
+
+# ===== Normalisation vidéo (720p par défaut) =====
+# 1080p : RES=1920:1080 et VBITRATE=4500k (consomme ~1,8x plus de trafic)
+RES=1280:720
+VBITRATE=2500k
+ABITRATE=160k
+FPS=30
+PRESET=veryfast
+
+# ===== S1 : Loudness EBU R128 en 2 passes linéaire (-16 LUFS, TP -1.5 dB) =====
+LOUDNORM=true
+
+# ===== S2 : Habillage incrusté à la normalisation (optionnel) =====
+# Logo PNG (transparence gérée, hauteur auto = 1/10 de la vidéo, haut droite).
+# Par défaut, /var/lib/stream/channels/__CH__/logo.png est détecté automatiquement.
+LOGO=""
+
+# Bandeau texte bas gauche (fond semi-transparent).
+# IMPORTANT : TOUJOURS entourer de guillemets si la valeur contient des espaces !
+# Exemple : BANNER="EN DIRECT 100% — 24/7"
+BANNER=""

@@ -1,0 +1,29 @@
+[Unit]
+Description=Boucle live %i (ffmpeg stream copy — G0D-PRÆTOR Hardened)
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=stream
+Group=stream
+EnvironmentFile=/etc/stream/channels/%i.env
+ExecStart=/opt/stream/run.sh %i
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectProc=invisible
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
