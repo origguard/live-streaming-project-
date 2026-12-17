@@ -16,6 +16,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import os from 'node:os';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -96,6 +97,106 @@ function serviceActive(unit) {
     return execFileSync('systemctl', ['is-active', unit], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || 'inactive';
   } catch { return 'inactive'; }
 }
+function serviceUptime(unit) {
+  if (!IS_VPS || !/^stream@[a-z0-9]+-[a-z0-9]+$/.test(unit)) return '';
+  try {
+    const val = execFileSync('systemctl', ['show', '-p', 'ActiveEnterTimestamp', '--value', unit], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return val || '';
+  } catch { return ''; }
+}
+function parseSimpleEnv(filePath) {
+  const out = {};
+  if (!fs.existsSync(filePath)) return out;
+  for (const line of fs.readFileSync(filePath, 'utf8').split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || t.startsWith('#')) continue;
+    const eq = t.indexOf('=');
+    if (eq <= 0) continue;
+    const k = t.slice(0, eq).trim();
+    let v = t.slice(eq + 1).trim();
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+    out[k] = v;
+  }
+  return out;
+}
+function readWatchdogEnv() {
+  const kv = parseSimpleEnv(path.join(CONF_DIR, 'watchdog.env'));
+  return {
+    telegramBotToken: kv.TELEGRAM_BOT_TOKEN || '',
+    telegramChatId: kv.TELEGRAM_CHAT_ID || '',
+    heartbeatUrl: kv.HEARTBEAT_URL || kv.HEALTHCHECK_URL || '',
+    bwLimitGb: Number(kv.BW_LIMIT_GB || 7500),
+    alertCooldownS: Number(kv.ALERT_COOLDOWN_S ?? 3600),
+  };
+}
+function writeWatchdogEnv(cfg) {
+  const p = path.join(CONF_DIR, 'watchdog.env');
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  const lines = [
+    '# Configuration Watchdog — StreamKit Studio',
+    `TELEGRAM_BOT_TOKEN=${String(cfg.telegramBotToken || '').replace(/[\r\n]/g, '')}`,
+    `TELEGRAM_CHAT_ID=${String(cfg.telegramChatId || '').replace(/[\r\n]/g, '')}`,
+    `HEARTBEAT_URL=${String(cfg.heartbeatUrl || '').replace(/[\r\n]/g, '')}`,
+    `BW_LIMIT_GB=${Number(cfg.bwLimitGb || 7500)}`,
+    `ALERT_COOLDOWN_S=${Number(cfg.alertCooldownS ?? 3600)}`,
+    '',
+  ];
+  fs.writeFileSync(p, lines.join('\n'), { encoding: 'utf8', mode: 0o600 });
+  try { fs.chmodSync(p, 0o600); } catch {}
+}
+function getSystemMetrics() {
+  const cpuCount = os.cpus().length || 1;
+  const load1 = os.loadavg()[0] || 0;
+  const cpuPct = process.platform === 'win32' ? 0 : Math.min(100, Math.round((load1 / cpuCount) * 100));
+  const memTotalBytes = os.totalmem();
+  const memUsedBytes = memTotalBytes - os.freemem();
+  let diskTotalBytes = 0, diskFreeBytes = 0, diskUsedBytes = 0;
+  try {
+    const st = fs.statfsSync(STREAM_DIR);
+    diskTotalBytes = st.blocks * st.bsize;
+    diskFreeBytes = st.bavail * st.bsize;
+    diskUsedBytes = diskTotalBytes - st.bfree * st.bsize;
+  } catch {}
+  let txGb = 0;
+  if (IS_VPS) {
+    try {
+      const raw = execFileSync('vnstat', ['--json', 'm'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      const data = JSON.parse(raw);
+      const now = new Date();
+      for (const iface of data.interfaces || []) {
+        for (const m of iface.traffic?.month || []) {
+          const dt = m.date || {};
+          if (dt.year === now.getFullYear() && dt.month === (now.getMonth() + 1)) {
+            txGb = Math.max(txGb, Math.floor((m.tx || 0) / 1e9));
+          }
+        }
+      }
+    } catch {}
+  }
+  const wd = readWatchdogEnv();
+  return {
+    cpuCount,
+    cpuPct,
+    memTotalBytes,
+    memUsedBytes,
+    diskTotalBytes,
+    diskFreeBytes,
+    diskUsedBytes,
+    txGb,
+    bwQuotaGb: 8000,
+    bwLimitGb: wd.bwLimitGb || 7500,
+  };
+}
+function resolveFontPath() {
+  const candidates = [
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+    '/usr/share/fonts/TTF/DejaVuSans-Bold.ttf',
+    'C:/Windows/Fonts/arialbd.ttf',
+    'C:/Windows/Fonts/arial.ttf',
+  ];
+  return candidates.find(f => fs.existsSync(f)) || '';
+}
 function discoverLegacyRunningStreams(existingList) {
   const chDir = path.join(CONF_DIR, 'channels');
   if (!fs.existsSync(chDir)) return [];
@@ -150,7 +251,8 @@ function getEnrichedStreams() {
   return [...saved, ...discovered].map(s => {
     const dests = (s.destinations || []).map(d => {
       const active = serviceActive(d.serviceName || '');
-      return { ...d, active };
+      const activeSince = (active === 'active' || active === 'activating') ? serviceUptime(d.serviceName || '') : '';
+      return { ...d, active, activeSince };
     });
     const isLive = dests.some(d => d.active === 'active' || d.active === 'activating');
     return {
@@ -367,8 +469,213 @@ const server = http.createServer(async (req, res) => {
       activeJob,
       streamKeys: publicVault(),
       liveStreams: getEnrichedStreams(),
+      metrics: getSystemMetrics(),
       state: getChannelState(ch),
     });
+  }
+
+  // Metrics
+  if (pathname === '/api/metrics' && req.method === 'GET') {
+    return sendJson(res, 200, getSystemMetrics());
+  }
+
+  // Create channel
+  if (pathname === '/api/channels' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const name = String(b.name || '').trim().toLowerCase();
+      if (!CH_RE.test(name)) return sendJson(res, 400, { error: 'Nom invalide (minuscules et chiffres uniquement, sans tiret, ex: ch2, lofi)' });
+      ensureChannel(name);
+      broadcast('log', { level: 'ok', msg: `✓ Canal '${name}' créé et prêt.` });
+      broadcast('refresh', { channel: name });
+      return sendJson(res, 201, { ok: true, channel: name, channels: listChannels() });
+    } catch (err) { return sendJson(res, 400, { error: err.message }); }
+  }
+
+  // Clone channel to Vertical 9:16 (YouTube Shorts Live)
+  if (pathname === '/api/channels/clone-vertical' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const src = String(b.sourceChannel || 'ch1').trim().toLowerCase();
+      const target = String(b.targetChannel || `${src}shorts`).trim().toLowerCase().slice(0, 20);
+      if (!CH_RE.test(src) || !CH_RE.test(target) || src === target) {
+        return sendJson(res, 400, { error: 'Noms de canaux invalides' });
+      }
+      const srcBase = path.join(STREAM_DIR, 'channels', src);
+      if (!fs.existsSync(srcBase)) return sendJson(res, 404, { error: `Canal source '${src}' introuvable` });
+      ensureChannel(target);
+      const tgtBase = path.join(STREAM_DIR, 'channels', target);
+      const srcConf = parseSimpleEnv(path.join(CONF_DIR, 'channels', `${src}.conf`));
+      fs.writeFileSync(path.join(CONF_DIR, 'channels', `${target}.conf`), [
+        `# Canal ${target} — Clone Vertical 9:16 (Shorts Live) depuis ${src}`,
+        'ENABLED=true',
+        `SCHEDULE=${srcConf.SCHEDULE || '24/7'}`,
+        `DAYS=${srcConf.DAYS || '*'}`,
+        `TIMEZONE=${srcConf.TIMEZONE || 'Europe/Paris'}`,
+        'RES=720:1280',
+        'VBITRATE=2500k',
+        'ABITRATE=160k',
+        'FPS=30',
+        'PRESET=veryfast',
+        `LOUDNORM=${srcConf.LOUDNORM || 'true'}`,
+        'LOGO=""',
+        `BANNER="${srcConf.BANNER || ''}"`,
+        '',
+      ].join('\n'), 'utf8');
+
+      // Copier les vidéos sources (library si dispo, sinon incoming) + logo.png
+      const srcLib = listFiles(path.join(srcBase, 'library')).filter(f => f.name.endsWith('.mp4'));
+      const srcDir = srcLib.length ? path.join(srcBase, 'library') : path.join(srcBase, 'incoming');
+      const files = srcLib.length ? srcLib : listFiles(srcDir).filter(f => ALLOWED_EXT.has(path.extname(f.name).toLowerCase()));
+      let copiedCount = 0;
+      for (const f of files) {
+        const from = path.join(srcDir, f.name);
+        const to = path.join(tgtBase, 'incoming', f.name);
+        if (!fs.existsSync(to)) {
+          fs.copyFileSync(from, to);
+          copiedCount++;
+        }
+      }
+      const srcLogo = path.join(srcBase, 'logo.png');
+      if (fs.existsSync(srcLogo)) fs.copyFileSync(srcLogo, path.join(tgtBase, 'logo.png'));
+
+      broadcast('log', { level: 'ok', msg: `📱 Canal vertical 9:16 '${target}' cloné depuis '${src}' (${copiedCount} vidéo(s) copiée(s))` });
+      broadcast('refresh', { channel: target });
+      return sendJson(res, 201, { ok: true, channel: target, copiedCount, channels: listChannels() });
+    } catch (err) { return sendJson(res, 400, { error: err.message }); }
+  }
+
+  // Watchdog config (Telegram, Heartbeat S3, BW quota, Cooldown)
+  if (pathname === '/api/watchdog-config' && req.method === 'GET') {
+    const wd = readWatchdogEnv();
+    return sendJson(res, 200, {
+      hasToken: Boolean(wd.telegramBotToken),
+      maskedToken: wd.telegramBotToken ? `••••••••${wd.telegramBotToken.slice(-6)}` : '',
+      chatId: wd.telegramChatId,
+      heartbeatUrl: wd.heartbeatUrl,
+      bwLimitGb: wd.bwLimitGb,
+      alertCooldownS: wd.alertCooldownS,
+    });
+  }
+  if (pathname === '/api/watchdog-config' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const cur = readWatchdogEnv();
+      const newToken = String(b.telegramBotToken || '').trim();
+      writeWatchdogEnv({
+        telegramBotToken: newToken || cur.telegramBotToken,
+        telegramChatId: b.chatId !== undefined ? String(b.chatId).trim() : cur.telegramChatId,
+        heartbeatUrl: b.heartbeatUrl !== undefined ? String(b.heartbeatUrl).trim() : cur.heartbeatUrl,
+        bwLimitGb: b.bwLimitGb !== undefined ? Number(b.bwLimitGb) : cur.bwLimitGb,
+        alertCooldownS: b.alertCooldownS !== undefined ? Number(b.alertCooldownS) : cur.alertCooldownS,
+      });
+      broadcast('log', { level: 'ok', msg: '⚙ Paramètres Watchdog (Telegram / Heartbeat / Quota) enregistrés (chmod 600).' });
+      return sendJson(res, 200, { ok: true });
+    } catch (err) { return sendJson(res, 400, { error: err.message }); }
+  }
+  if (pathname === '/api/watchdog-test' && req.method === 'POST') {
+    try {
+      const wd = readWatchdogEnv();
+      if (!wd.telegramBotToken || !wd.telegramChatId) {
+        return sendJson(res, 400, { error: 'Enregistrez d\'abord un TELEGRAM_BOT_TOKEN et un TELEGRAM_CHAT_ID.' });
+      }
+      const resp = await fetch(`https://api.telegram.org/bot${wd.telegramBotToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: wd.telegramChatId,
+          text: `[StreamKit Studio @ ${os.hostname()}] Test d'alerte Telegram réussi ✓`,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) return sendJson(res, 400, { error: data.description || `Erreur Telegram HTTP ${resp.status}` });
+      broadcast('log', { level: 'ok', msg: '📨 Message test Telegram envoyé avec succès.' });
+      return sendJson(res, 200, { ok: true });
+    } catch (err) { return sendJson(res, 500, { error: err.message }); }
+  }
+
+  // 1-Click Backup Download (.tar.gz)
+  if (pathname === '/api/backup/download' && req.method === 'GET') {
+    const tmpTar = path.join(os.tmpdir(), `streamkit-backup-${Date.now()}.tar.gz`);
+    try {
+      const items = [CONF_DIR];
+      for (const ch of listChannels()) {
+        for (const f of ['playlist.txt', 'logo.png']) {
+          const p = path.join(STREAM_DIR, 'channels', ch, f);
+          if (fs.existsSync(p)) items.push(p);
+        }
+      }
+      execFileSync('tar', ['-czf', tmpTar, ...items], { stdio: 'ignore' });
+      const st = fs.statSync(tmpTar);
+      const dateStr = new Date().toISOString().slice(0, 10);
+      res.writeHead(200, {
+        'Content-Type': 'application/gzip',
+        'Content-Length': st.size,
+        'Content-Disposition': `attachment; filename="streamkit-backup-${dateStr}.tar.gz"`,
+        'Cache-Control': 'no-store',
+      });
+      const rs = fs.createReadStream(tmpTar);
+      const cleanup = () => fs.rmSync(tmpTar, { force: true });
+      res.on('close', cleanup);
+      res.on('finish', cleanup);
+      return rs.pipe(res);
+    } catch (err) {
+      fs.rmSync(tmpTar, { force: true });
+      return sendJson(res, 500, { error: err.message });
+    }
+  }
+
+  // 3-Second Branded Transition Bumper Generator (ffmpeg)
+  if (pathname === '/api/bumper' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const ch = String(b.channel || 'ch1');
+      if (!CH_RE.test(ch)) return sendJson(res, 400, { error: 'Canal invalide' });
+      if (activeJob) return sendJson(res, 409, { error: `Tâche en cours : ${activeJob}` });
+      ensureChannel(ch);
+
+      const text = String(b.text || 'EN DIRECT').trim().slice(0, 60) || 'EN DIRECT';
+      const bg = /^#[0-9A-Fa-f]{6}$/.test(String(b.bgColor || '')) ? String(b.bgColor) : '#120e2e';
+      const isVert = b.orientation === 'vertical';
+      const size = isVert ? '720x1280' : '1280x720';
+      const fsize = isVert ? 44 : 52;
+      const slug = text.replace(/[^A-Za-z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 32) || 'jingle';
+      const outPath = path.join(STREAM_DIR, 'channels', ch, 'incoming', `00_bumper_${slug}.mp4`);
+      const txtTmp = path.join(os.tmpdir(), `bumper-${Date.now()}.txt`);
+      fs.writeFileSync(txtTmp, text, 'utf8');
+
+      const escPath = p => p.replace(/\\/g, '/').replace(/:/g, '\\:');
+      const font = resolveFontPath();
+      const fontOpt = font ? `fontfile='${escPath(font)}':` : '';
+      const vf = `drawtext=${fontOpt}textfile='${escPath(txtTmp)}':expansion=none:fontcolor=white:fontsize=${fsize}:x=(w-text_w)/2:y=(h-text_h)/2,format=yuv420p`;
+
+      activeJob = `Génération Jingle 3s (${ch})`;
+      broadcast('job', { status: 'running', label: activeJob });
+      broadcast('log', { level: 'info', msg: `✨ Génération jingle 3s : "${text}" (${size})` });
+
+      const child = spawn('ffmpeg', [
+        '-y', '-hide_banner', '-loglevel', 'error',
+        '-f', 'lavfi', '-i', `color=c=${bg}:s=${size}:r=30:d=3`,
+        '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo',
+        '-vf', vf,
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-t', '3',
+        '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2',
+        '-shortest', outPath,
+      ]);
+      child.on('error', err => {
+        fs.rmSync(txtTmp, { force: true });
+        broadcast('log', { level: 'err', msg: `✗ Erreur ffmpeg jingle : ${err.message}` });
+        activeJob = null; broadcast('job', { status: 'error' });
+      });
+      child.stderr.on('data', d => String(d).split(/\r?\n/).filter(Boolean).forEach(l => broadcast('log', { level: 'warn', msg: l })));
+      child.on('close', code => {
+        fs.rmSync(txtTmp, { force: true });
+        if (code === 0) broadcast('log', { level: 'ok', msg: `✓ Jingle 3s prêt dans ${ch}/incoming/ : ${path.basename(outPath)}` });
+        else broadcast('log', { level: 'err', msg: `✗ Échec génération jingle (code=${code})` });
+        activeJob = null; broadcast('job', { status: code === 0 ? 'idle' : 'error' }); broadcast('refresh', { channel: ch });
+      });
+      return sendJson(res, 202, { ok: true, filename: path.basename(outPath) });
+    } catch (err) { return sendJson(res, 400, { error: err.message }); }
   }
 
   // Stream video file with HTTP Range support (206 Partial Content) for instant preview & seeking
@@ -492,15 +799,17 @@ const server = http.createServer(async (req, res) => {
       const abitrate = `${Math.max(96, Math.min(320, Number(b.abitrate || 160)))}k`;
       const fps = Number(b.fps) === 60 ? 60 : 30;
       const schedule = String(b.schedule || '24/7').trim();
+      const days = /^(\*|[1-7,-]+)$/.test(String(b.days || '*').trim()) ? String(b.days || '*').trim() : '*';
       const tz = String(b.timezone || 'Europe/Paris').replace(/[^A-Za-z0-9_\/+-]/g, '');
       const loudnorm = b.loudnorm !== false ? 'true' : 'false';
+      const vodArchive = Boolean(b.vodArchive);
       const banner = String(b.banner || '').replace(/[\r\n"]/g, '').slice(0, 80);
 
       fs.writeFileSync(path.join(CONF_DIR, 'channels', `${ch}.conf`), [
-        `# Canal ${ch} — StreamKit Studio v3.0 (${orientation})`,
+        `# Canal ${ch} — StreamKit Studio v3.3 (${orientation})`,
         'ENABLED=true',
         `SCHEDULE=${schedule}`,
-        'DAYS=*',
+        `DAYS=${days}`,
         `TIMEZONE=${tz}`,
         `RES=${baseRes}`,
         `VBITRATE=${vbitrate}`,
@@ -530,7 +839,8 @@ const server = http.createServer(async (req, res) => {
         const slug = `${k.platform}${k.id}`.replace(/[^a-z0-9]/g, '');
         const svc = `stream@${ch}-${slug}`;
         const envPath = path.join(CONF_DIR, 'channels', `${ch}-${slug}.env`);
-        fs.writeFileSync(envPath, `RTMP_URL=${rtmpUrl}\nPLAYLIST=/var/lib/stream/channels/${ch}/playlist.txt\nLIMIT=${meta.limit}\nRW_TIMEOUT=15000000\n`, { encoding: 'utf8', mode: 0o600 });
+        const limitSec = k.platform === 'youtube' ? (vodArchive ? 42600 : 0) : meta.limit;
+        fs.writeFileSync(envPath, `RTMP_URL=${rtmpUrl}\nPLAYLIST=/var/lib/stream/channels/${ch}/playlist.txt\nLIMIT=${limitSec}\nRW_TIMEOUT=15000000\n`, { encoding: 'utf8', mode: 0o600 });
         try { fs.chmodSync(envPath, 0o600); } catch {}
         destMeta.push({
           keyId: k.id,
@@ -565,7 +875,7 @@ const server = http.createServer(async (req, res) => {
         stoppedAt: null,
         videos,
         destinations: destMeta,
-        settings: { orientation, resolution: baseRes, vbitrate, abitrate, fps, schedule },
+        settings: { orientation, resolution: baseRes, vbitrate, abitrate, fps, schedule, days, timezone: tz, vodArchive },
       });
       writeStreams(streams);
 
@@ -674,15 +984,32 @@ const server = http.createServer(async (req, res) => {
       broadcast('job', { status: 'running', label: activeJob });
       broadcast('log', { level: 'info', msg: `🔗 Import URL : ${parsed.href}` });
 
-      const ext = path.extname(parsed.pathname).toLowerCase();
+      let targetHref = parsed.href;
+      let forcedDirectExt = '';
+      if (parsed.hostname.toLowerCase() === 'drive.google.com') {
+        const gm = /\/file\/d\/([A-Za-z0-9_-]+)/.exec(parsed.pathname);
+        if (gm) {
+          targetHref = `https://drive.usercontent.google.com/download?id=${gm[1]}&export=download&confirm=t`;
+          forcedDirectExt = '.mp4';
+          broadcast('log', { level: 'info', msg: '☁ Lien Google Drive converti en téléchargement direct.' });
+        }
+      } else if (parsed.hostname.toLowerCase().endsWith('dropbox.com')) {
+        const du = new URL(parsed.href);
+        du.searchParams.set('dl', '1');
+        targetHref = du.href;
+        forcedDirectExt = path.extname(du.pathname).toLowerCase() || '.mp4';
+        broadcast('log', { level: 'info', msg: '☁ Lien Dropbox converti en téléchargement direct (?dl=1).' });
+      }
+
+      const ext = forcedDirectExt || path.extname(parsed.pathname).toLowerCase();
       if (ALLOWED_EXT.has(ext)) {
-        const baseName = sanitizeFilename(b.title ? `${b.title}${ext}` : path.basename(parsed.pathname)) || `url_${Date.now()}${ext}`;
+        const baseName = sanitizeFilename(b.title ? `${b.title}${ext}` : (forcedDirectExt ? `cloud_${Date.now()}${ext}` : path.basename(parsed.pathname))) || `url_${Date.now()}${ext}`;
         const part = path.join(destDir, `.${baseName}.dl`);
         const fin = path.join(destDir, baseName);
-        sendJson(res, 202, { ok: true, filename: baseName, message: 'Téléchargement démarré' });
+        sendJson(res, 202, { ok: true, filename: baseName, message: 'Téléchargement cloud/HTTP démarré' });
         (async () => {
           try {
-            const resp = await fetch(parsed.href, { redirect: 'follow' });
+            const resp = await fetch(targetHref, { redirect: 'follow' });
             if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status}`);
             const ws = fs.createWriteStream(part);
             let total = 0;

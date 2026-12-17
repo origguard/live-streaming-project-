@@ -307,6 +307,35 @@
     }
     @media (max-width: 900px) { .stream-cols { grid-template-columns: 1fr; } }
 
+    /* SIDEBAR CHANNEL SWITCHER */
+    .side-ch-box {
+      padding: 10px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    .side-ch-lbl { font-family: var(--font-mono); font-size: 0.66rem; color: var(--dim); text-transform: uppercase; margin-bottom: 6px; }
+    .side-ch-row { display: flex; gap: 5px; }
+    .side-ch-row select {
+      flex: 1; min-width: 0; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--border-hi);
+      background: var(--card); color: #fff; font-family: var(--font-mono); font-size: 0.78rem; font-weight: 600;
+    }
+
+    /* DAYS PILLS & SETTINGS VIEW */
+    .days-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 10px; }
+    .day-pill {
+      padding: 5px 2px; text-align: center; border-radius: 6px; font-family: var(--font-mono);
+      font-size: 0.7rem; font-weight: 600; cursor: pointer; border: 1px solid var(--border);
+      background: var(--surface); color: var(--dim); user-select: none;
+    }
+    .day-pill.active { background: var(--accent); color: #fff; border-color: var(--accent-hi); }
+    .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 18px; }
+    .set-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+    .set-card h3 { font-family: var(--font-display); font-size: 1rem; margin-bottom: 12px; }
+    .meter-row { margin-bottom: 12px; }
+    .meter-head { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 0.76rem; margin-bottom: 5px; color: var(--muted); }
+    .meter-track { height: 8px; border-radius: 99px; background: var(--bg); overflow: hidden; }
+    .meter-fill { height: 100%; border-radius: 99px; background: var(--ok); transition: width 0.3s; }
+    .hud-chips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
     /* MODAL */
     .modal-bg {
       position: fixed; inset: 0; background: rgba(4, 3, 14, 0.78); backdrop-filter: blur(6px);
@@ -349,7 +378,7 @@
     @media (max-width: 1024px) {
       .dual-pane, .builder-grid, .type-grid { grid-template-columns: 1fr; }
       aside { width: 72px; padding: 14px 8px; }
-      .side-brand span, .nav-item span, .side-footer { display: none; }
+      .side-brand span, .nav-item span, .side-footer, .side-ch-box { display: none; }
     }
   </style>
 </head>
@@ -361,6 +390,14 @@
       <svg width="16" height="16" viewBox="0 0 24 24" fill="#fff"><polygon points="5 3 19 12 5 21 5 3"/></svg>
     </div>
     <span>StreamKit</span>
+  </div>
+  <div class="side-ch-box">
+    <div class="side-ch-lbl">Canal actif</div>
+    <div class="side-ch-row">
+      <select id="channelSelect" aria-label="Canal actif"><option value="ch1">ch1</option></select>
+      <button type="button" class="icon-btn" id="btnAddChannel" title="Créer un canal">+</button>
+      <button type="button" class="icon-btn" id="btnCloneShorts" title="Cloner en Shorts 9:16">9:16</button>
+    </div>
   </div>
   <button class="nav-item active" data-view="wizard" type="button">
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="15" height="10" rx="2"/><path d="M17 10l5-3v10l-5-3"/></svg>
@@ -375,6 +412,10 @@
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6M15.5 7.5l3 3"/></svg>
     <span>Stream Keys</span>
   </button>
+  <button class="nav-item" data-view="settings" type="button">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    <span>Paramètres VPS</span>
+  </button>
 
   <div class="side-footer">
     <strong>HOSTINGER KVM 2 · 0 €/mois</strong>
@@ -388,7 +429,10 @@
       <div class="crumb" id="crumb">Live Streams &gt; Create New Live Stream</div>
       <div class="page-title" id="pageTitle">Create New Live Stream</div>
     </div>
-    <div style="display:flex; align-items:center; gap:10px;">
+    <div class="hud-chips">
+      <span class="quota-chip" id="hudCpu">CPU 0%</span>
+      <span class="quota-chip" id="hudRam">RAM —</span>
+      <span class="quota-chip" id="hudBw">Trafic 0 / 8000 Go</span>
       <span class="quota-chip" id="storageChip">0.00 / 80 GB NVMe</span>
       <span class="quota-chip" id="jobChip" style="color:var(--ok)">PRÊT</span>
     </div>
@@ -439,17 +483,24 @@
       <div id="step2" class="panel hidden">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
           <div class="panel-title" style="margin:0;">Compose your playlist</div>
-          <div style="display:flex; gap:8px;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <input type="file" id="fileInput" accept=".mp4,.mkv,.mov,.avi,.webm,.m4v,.ts,.flv" multiple hidden />
             <button class="btn btn-primary btn-sm" id="btnUpload" type="button">&uarr; Upload Video</button>
-            <button class="btn btn-outline btn-sm" id="btnToggleUrl" type="button">🔗 Import URL</button>
+            <button class="btn btn-outline btn-sm" id="btnToggleUrl" type="button">🔗 Import URL / Drive</button>
+            <button class="btn btn-outline btn-sm" id="btnToggleBumper" type="button">✨ Jingle 3s</button>
           </div>
         </div>
 
         <form class="url-bar" id="urlBar">
-          <input type="url" id="urlInput" placeholder="https://exemple.com/video.mp4 ou lien YouTube / Vimeo..." required />
+          <input type="url" id="urlInput" placeholder="Google Drive, Dropbox, lien direct .mp4/.mkv ou YouTube..." required />
           <input type="text" id="urlTitle" placeholder="Nom (optionnel)" style="max-width:170px;" />
           <button class="btn btn-primary btn-sm" type="submit">Importer</button>
+        </form>
+
+        <form class="url-bar" id="bumperBar">
+          <input type="text" id="bumperText" placeholder="Texte du jingle 3s (ex: EN DIRECT · CHAÎNE DOC)" required />
+          <input type="color" id="bumperColor" value="#120e2e" title="Couleur de fond" style="width:44px; padding:2px; border-radius:6px; border:1px solid var(--border-hi); background:var(--bg);" />
+          <button class="btn btn-primary btn-sm" type="submit">Générer Jingle</button>
         </form>
 
         <div id="upBarWrap" class="hidden" style="margin-bottom:12px; padding:10px 12px; border-radius:8px; background:var(--card); border:1px solid var(--accent); font-family:var(--font-mono); font-size:0.78rem;">
@@ -543,12 +594,40 @@
               <div class="dest-list" id="builderDestList"></div>
               <button type="button" class="btn btn-outline btn-sm" style="width:100%; margin-bottom:16px;" onclick="openKeyModal()">+ Add stream key</button>
 
-              <div style="font-size:0.9rem; font-weight:700; margin-bottom:8px;">Scheduling options</div>
+              <div style="font-size:0.9rem; font-weight:700; margin-bottom:8px;">Scheduling &amp; VOD options</div>
               <div class="radio-row">
                 <label><input type="radio" name="schedRadio" value="24/7" checked /> Never end (Keep it running 24/7)</label>
                 <label><input type="radio" name="schedRadio" value="06:00-23:00" /> Daily window (06:00 – 23:00)</label>
                 <label><input type="radio" name="schedRadio" value="20:00-02:00" /> Night window (20:00 – 02:00)</label>
+                <label><input type="radio" name="schedRadio" value="custom" /> Custom daily window</label>
               </div>
+              <div id="schedCustomWrap" class="hidden" style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+                <input type="time" id="bStart" value="08:00" style="padding:7px; border-radius:7px; border:1px solid var(--border-hi);" />
+                <input type="time" id="bEnd" value="22:00" style="padding:7px; border-radius:7px; border:1px solid var(--border-hi);" />
+              </div>
+              <div class="days-row" id="bDaysRow">
+                <div class="day-pill active" data-bday="1">L</div>
+                <div class="day-pill active" data-bday="2">M</div>
+                <div class="day-pill active" data-bday="3">M</div>
+                <div class="day-pill active" data-bday="4">J</div>
+                <div class="day-pill active" data-bday="5">V</div>
+                <div class="day-pill active" data-bday="6">S</div>
+                <div class="day-pill active" data-bday="7">D</div>
+              </div>
+              <div class="field">
+                <label>Fuseau horaire</label>
+                <select id="bTz">
+                  <option value="Europe/Paris">Europe/Paris</option>
+                  <option value="America/Montreal">America/Montreal</option>
+                  <option value="America/New_York">America/New_York</option>
+                  <option value="Africa/Abidjan">Africa/Abidjan</option>
+                  <option value="UTC">UTC</option>
+                </select>
+              </div>
+              <label style="display:flex; align-items:center; gap:8px; font-size:0.78rem; color:#c4b5fd; margin-bottom:12px; cursor:pointer;">
+                <input type="checkbox" id="chkVodArchive" style="accent-color:var(--accent);" />
+                Archiver en VOD YouTube (cycle propre 11h50)
+              </label>
 
               <div style="font-size:0.9rem; font-weight:700; margin:12px 0 8px;">Advanced settings</div>
               <div class="field">
@@ -621,6 +700,56 @@
       <div class="keys-grid" id="keysGrid"></div>
     </div>
 
+    <!-- ==================== VIEW 4: PARAMÈTRES VPS & ALERTES ==================== -->
+    <div id="viewSettings" class="panel hidden">
+      <div class="panel-title">Paramètres VPS, Alertes Watchdog &amp; Sauvegardes</div>
+      <div class="settings-grid">
+        <div class="set-card">
+          <h3>Santé VPS Hostinger KVM 2</h3>
+          <div class="meter-row">
+            <div class="meter-head"><span>Charge CPU</span><span id="mCpuTxt">—</span></div>
+            <div class="meter-track"><div class="meter-fill" id="mCpuBar" style="width:0%"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-head"><span>Mémoire RAM</span><span id="mRamTxt">—</span></div>
+            <div class="meter-track"><div class="meter-fill" id="mRamBar" style="width:0%"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-head"><span>Disque NVMe</span><span id="mDiskTxt">—</span></div>
+            <div class="meter-track"><div class="meter-fill" id="mDiskBar" style="width:0%"></div></div>
+          </div>
+          <div class="meter-row" style="margin-bottom:0;">
+            <div class="meter-head"><span>Trafic sortant mensuel (vnstat)</span><span id="mBwTxt">—</span></div>
+            <div class="meter-track"><div class="meter-fill" id="mBwBar" style="width:0%"></div></div>
+          </div>
+        </div>
+
+        <form class="set-card" id="wdForm">
+          <h3>Alertes Telegram &amp; Dead Man's Switch (S3)</h3>
+          <div class="field"><label>TELEGRAM_BOT_TOKEN</label><input type="password" id="wdToken" placeholder="Laisser vide pour conserver" autocomplete="off" /></div>
+          <div class="field"><label>TELEGRAM_CHAT_ID</label><input type="text" id="wdChatId" placeholder="123456789" /></div>
+          <div class="field"><label>HEARTBEAT_URL (healthchecks.io / Uptime Kuma)</label><input type="url" id="wdHeartbeat" placeholder="https://hc-ping.com/UUID" /></div>
+          <div class="row-2">
+            <div class="field"><label>Seuil alerte Go/mois</label><input type="text" id="wdBwLimit" value="7500" /></div>
+            <div class="field"><label>Anti-spam Cooldown (s)</label><input type="text" id="wdCooldown" value="3600" /></div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="submit" class="btn btn-primary btn-sm">Enregistrer</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnTestTg">Tester Telegram</button>
+          </div>
+        </form>
+
+        <div class="set-card">
+          <h3>Sauvegarde &amp; Double Format 9:16</h3>
+          <p style="font-size:0.82rem; color:var(--muted); margin-bottom:14px;">Exportez vos configurations, clés et playlists en 1 clic, ou dupliquez votre canal actif en format vertical <strong>9:16 (YouTube Shorts Live)</strong>.</p>
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <button type="button" class="btn btn-primary" id="btnDownloadBackup">⬇ Télécharger Backup (.tar.gz)</button>
+            <button type="button" class="btn btn-outline" id="btnSettingsClone">📱 Cloner canal actif en Shorts 9:16</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- LIVE SSE CONSOLE -->
     <div class="console-wrap">
       <div class="console-head">
@@ -687,12 +816,13 @@
 <script>
   const $ = id => document.getElementById(id);
   let currentView = 'wizard';
+  let currentChannel = 'ch1';
   let currentStep = 1;
   let orientation = 'horizontal';
   let selectedPlat = 'youtube';
   let editingKeyId = null;
   let streamFilter = 'all';
-  let appData = { streamKeys: [], liveStreams: [], state: { media: [], playlist: { mode: 'sequential', items: [] }, hasLogo: false } };
+  let appData = { channels: ['ch1'], streamKeys: [], liveStreams: [], metrics: null, state: { media: [], playlist: { mode: 'sequential', items: [] }, hasLogo: false } };
   let playlistItems = [];
   let selectedDestIds = new Set();
 
@@ -722,21 +852,73 @@
     $('viewWizard').classList.toggle('hidden', view !== 'wizard');
     $('viewStreams').classList.toggle('hidden', view !== 'streams');
     $('viewKeys').classList.toggle('hidden', view !== 'keys');
+    $('viewSettings').classList.toggle('hidden', view !== 'settings');
     if (view === 'wizard') {
-      $('crumb').textContent = 'Live Streams > Create New Live Stream';
+      $('crumb').textContent = `Live Streams (${currentChannel}) > Create New Live Stream`;
       $('pageTitle').textContent = 'Create New Live Stream';
     } else if (view === 'streams') {
       $('crumb').textContent = 'Live Streams > Actifs & Historique';
       $('pageTitle').textContent = 'Vidéos en live & Historique';
       $('stageVideo').pause();
-    } else {
+    } else if (view === 'keys') {
       $('crumb').textContent = 'Stream Keys';
       $('pageTitle').textContent = 'Stream Keys';
       $('stageVideo').pause();
+    } else {
+      $('crumb').textContent = 'VPS Hostinger KVM 2 > Paramètres';
+      $('pageTitle').textContent = 'Paramètres VPS & Alertes';
+      $('stageVideo').pause();
+      loadWatchdogConfig();
     }
   }
   window.switchView = switchView;
   document.querySelectorAll('.nav-item').forEach(btn => btn.onclick = () => switchView(btn.dataset.view));
+
+  // Channel Switcher + Create + Clone 9:16
+  $('channelSelect').onchange = e => {
+    currentChannel = e.target.value;
+    playlistItems = [];
+    currentStageUrl = '';
+    if (currentView === 'wizard') $('crumb').textContent = `Live Streams (${currentChannel}) > Create New Live Stream`;
+    refresh();
+  };
+  $('btnAddChannel').onclick = async () => {
+    const raw = prompt('Nom du nouveau canal (minuscules/chiffres sans tiret, ex: ch2, lofi) :');
+    if (!raw) return;
+    const res = await fetch('/api/channels', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: raw.trim().toLowerCase() }),
+    });
+    const d = await res.json();
+    if (res.ok) {
+      currentChannel = d.channel;
+      playlistItems = [];
+      currentStageUrl = '';
+      toast(`Canal ${d.channel} créé ✓`);
+      refresh();
+    } else toast(d.error || 'Erreur');
+  };
+  async function cloneVertical() {
+    const target = prompt(`Nom du canal vertical 9:16 (cloné depuis ${currentChannel}) :`, `${currentChannel}shorts`.slice(0, 20));
+    if (!target) return;
+    const res = await fetch('/api/channels/clone-vertical', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceChannel: currentChannel, targetChannel: target.trim().toLowerCase() }),
+    });
+    const d = await res.json();
+    if (res.ok) {
+      currentChannel = d.channel;
+      playlistItems = [];
+      currentStageUrl = '';
+      orientation = 'vertical';
+      $('btnVert').classList.add('active'); $('btnHoriz').classList.remove('active');
+      $('stageFrame').className = 'stage-frame vert';
+      toast(`Canal 9:16 '${d.channel}' créé (${d.copiedCount} vidéo(s)) ✓`);
+      refresh();
+    } else toast(d.error || 'Erreur');
+  }
+  $('btnCloneShorts').onclick = cloneVertical;
+  $('btnSettingsClone').onclick = cloneVertical;
 
   // 3-Step Wizard Navigation
   function goStep(n) {
@@ -843,14 +1025,15 @@
     } else toast(d.error || 'Erreur');
   };
 
-  // Upload & URL Import
+  // Upload, URL Import & 3s Bumper
   $('btnUpload').onclick = () => $('fileInput').click();
-  $('btnToggleUrl').onclick = () => $('urlBar').classList.toggle('show');
+  $('btnToggleUrl').onclick = () => { $('bumperBar').classList.remove('show'); $('urlBar').classList.toggle('show'); };
+  $('btnToggleBumper').onclick = () => { $('urlBar').classList.remove('show'); $('bumperBar').classList.toggle('show'); };
   $('fileInput').onchange = async e => {
     for (const file of Array.from(e.target.files)) {
       await new Promise(resolve => {
         const xhr = new XMLHttpRequest();
-        xhr.open('POST', `/api/upload?channel=ch1&filename=${encodeURIComponent(file.name)}`);
+        xhr.open('POST', `/api/upload?channel=${encodeURIComponent(currentChannel)}&filename=${encodeURIComponent(file.name)}`);
         $('upBarWrap').classList.remove('hidden');
         xhr.upload.onprogress = ev => {
           if (ev.lengthComputable) $('upText').textContent = `Upload ${file.name} : ${Math.round((ev.loaded / ev.total) * 100)} %`;
@@ -879,16 +1062,39 @@
     e.preventDefault();
     const res = await fetch('/api/ingest-url', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ channel: 'ch1', url: $('urlInput').value.trim(), title: $('urlTitle').value.trim() }),
+      body: JSON.stringify({ channel: currentChannel, url: $('urlInput').value.trim(), title: $('urlTitle').value.trim() }),
     });
     const d = await res.json();
     toast(res.ok ? (d.message || 'Import lancé') : (d.error || 'URL refusée'));
     if (res.ok) { $('urlInput').value = ''; $('urlTitle').value = ''; $('urlBar').classList.remove('show'); }
   };
 
+  $('bumperBar').onsubmit = async e => {
+    e.preventDefault();
+    const res = await fetch('/api/bumper', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channel: currentChannel,
+        text: $('bumperText').value.trim(),
+        bgColor: $('bumperColor').value,
+        orientation,
+      }),
+    });
+    const d = await res.json();
+    toast(res.ok ? `Jingle 3s généré : ${d.filename}` : (d.error || 'Erreur jingle'));
+    if (res.ok) {
+      $('bumperText').value = '';
+      $('bumperBar').classList.remove('show');
+      if ($('autoAddChk').checked && d.filename && !playlistItems.includes(d.filename)) {
+        playlistItems.unshift(d.filename);
+        savePlaylist();
+      }
+    }
+  };
+
   $('logoFile').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
-    const res = await fetch('/api/upload-logo?channel=ch1', { method: 'POST', body: f });
+    const res = await fetch(`/api/upload-logo?channel=${encodeURIComponent(currentChannel)}`, { method: 'POST', body: f });
     if (res.ok) { toast('Logo PNG mis à jour ✓'); refresh(); }
     e.target.value = '';
   };
@@ -896,24 +1102,38 @@
   async function savePlaylist() {
     await fetch('/api/playlist', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ channel: 'ch1', mode: $('playMode').value, items: playlistItems }),
+      body: JSON.stringify({ channel: currentChannel, mode: $('playMode').value, items: playlistItems }),
     });
   }
   $('playMode').onchange = savePlaylist;
 
+  // Schedule days pills + custom window
+  document.querySelectorAll('.day-pill').forEach(p => p.onclick = () => p.classList.toggle('active'));
+  document.querySelectorAll('input[name="schedRadio"]').forEach(r => r.onchange = () => {
+    $('schedCustomWrap').classList.toggle('hidden', r.value !== 'custom' || !r.checked);
+  });
+  function getDaysSpec() {
+    const active = Array.from(document.querySelectorAll('#bDaysRow .day-pill.active')).map(p => p.dataset.bday);
+    return active.length === 7 || active.length === 0 ? '*' : active.join(',');
+  }
+
   // Start Live Stream
   $('btnStartLive').onclick = async () => {
-    const sched = document.querySelector('input[name="schedRadio"]:checked').value;
+    const schedVal = document.querySelector('input[name="schedRadio"]:checked').value;
+    const sched = schedVal === 'custom' ? `${$('bStart').value}-${$('bEnd').value}` : schedVal;
     const res = await fetch('/api/launch', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        channel: 'ch1',
+        channel: currentChannel,
         orientation,
         resolution: $('bRes').value,
         vbitrate: Number($('bVbit').value),
         abitrate: Number($('bAbit').value),
         fps: Number($('bFps').value),
         schedule: sched,
+        days: getDaysSpec(),
+        timezone: $('bTz').value,
+        vodArchive: $('chkVodArchive').checked,
         loudnorm: $('bLoud').value === 'true',
         banner: $('bBanner').value.trim(),
         videos: playlistItems,
@@ -925,7 +1145,7 @@
   };
 
   function mediaUrl(item) {
-    return `/api/media?channel=ch1&bucket=${encodeURIComponent(item.bucket)}&name=${encodeURIComponent(item.name)}`;
+    return `/api/media?channel=${encodeURIComponent(currentChannel)}&bucket=${encodeURIComponent(item.bucket)}&name=${encodeURIComponent(item.name)}`;
   }
   function findMediaByName(name) {
     const media = appData.state.media || [];
@@ -1019,7 +1239,7 @@
         row.querySelector('.play').onclick = () => openPreviewModal(m.name);
         row.querySelector('.add').onclick = () => { if (!playlistItems.includes(m.name)) { playlistItems.push(m.name); savePlaylist(); renderMedia(); } };
         row.querySelector('.del').onclick = async () => {
-          await fetch(`/api/file?channel=ch1&bucket=${m.bucket}&name=${encodeURIComponent(m.name)}`, { method: 'DELETE' });
+          await fetch(`/api/file?channel=${encodeURIComponent(currentChannel)}&bucket=${m.bucket}&name=${encodeURIComponent(m.name)}`, { method: 'DELETE' });
           playlistItems = playlistItems.filter(x => x !== m.name); savePlaylist(); refresh();
         };
         libEl.appendChild(row);
@@ -1168,7 +1388,7 @@
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <span class="live-pill ${isLive ? 'on' : 'off'}">${isLive ? '● EN DIRECT' : '■ ARRÊTÉ'}</span>
             <span class="quota-chip">${s.channel}</span>
-            <span class="quota-chip">${st.resolution || '1280:720'} · ${st.fps || 30} fps · ${st.vbitrate || '2500k'} · ${st.schedule || '24/7'}</span>
+            <span class="quota-chip">${st.resolution || '1280:720'} · ${st.fps || 30} fps · ${st.vbitrate || '2500k'} · ${st.schedule || '24/7'}${st.vodArchive ? ' · VOD 11h50' : ''}</span>
             <span style="font-family:var(--font-mono); font-size:0.74rem; color:var(--dim);">Démarré : ${dt}</span>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -1196,7 +1416,8 @@
           const el = document.createElement('div');
           el.className = 'dest-chip';
           const act = d.active === 'active' || d.active === 'activating';
-          el.innerHTML = `<div><span class="plat-badge" style="margin-right:8px;">${(d.platform || 'RTMP').toUpperCase()}</span><strong class="d-name"></strong> <span style="font-family:var(--font-mono); font-size:0.72rem; color:var(--dim);">${d.maskedKey || ''}</span></div><span style="font-family:var(--font-mono); font-size:0.72rem; color:${act ? 'var(--ok)' : 'var(--dim)'};">${d.active || 'inactive'}</span>`;
+          const since = d.activeSince ? ` (depuis ${d.activeSince.replace(/^[A-Za-z]+ /, '')})` : '';
+          el.innerHTML = `<div><span class="plat-badge" style="margin-right:8px;">${(d.platform || 'RTMP').toUpperCase()}</span><strong class="d-name"></strong> <span style="font-family:var(--font-mono); font-size:0.72rem; color:var(--dim);">${d.maskedKey || ''}</span></div><span style="font-family:var(--font-mono); font-size:0.72rem; color:${act ? 'var(--ok)' : 'var(--dim)'};">${d.active || 'inactive'}${since}</span>`;
           el.querySelector('.d-name').textContent = d.name || d.serviceName;
           dSlot.appendChild(el);
         }
@@ -1225,20 +1446,86 @@
     }
   }
 
+  function updateMetricsHud(m) {
+    if (!m) return;
+    const ramUsedGb = (m.memUsedBytes / (1024 ** 3)).toFixed(1);
+    const ramTotGb = (m.memTotalBytes / (1024 ** 3)).toFixed(1);
+    const ramPct = m.memTotalBytes ? Math.round((m.memUsedBytes / m.memTotalBytes) * 100) : 0;
+    const diskUsedGb = (m.diskUsedBytes / (1024 ** 3)).toFixed(1);
+    const diskTotGb = (m.diskTotalBytes / (1024 ** 3)).toFixed(1);
+    const diskPct = m.diskTotalBytes ? Math.round((m.diskUsedBytes / m.diskTotalBytes) * 100) : 0;
+    const bwPct = Math.min(100, Math.round((m.txGb / (m.bwQuotaGb || 8000)) * 100));
+
+    $('hudCpu').textContent = `CPU ${m.cpuPct}%`;
+    $('hudCpu').style.color = m.cpuPct > 80 ? 'var(--live)' : 'var(--ok)';
+    $('hudRam').textContent = `RAM ${ramUsedGb}/${ramTotGb} Go`;
+    $('hudBw').textContent = `Trafic ${m.txGb} / ${m.bwQuotaGb} Go`;
+    $('hudBw').style.color = m.txGb >= m.bwLimitGb ? 'var(--live)' : m.txGb >= m.bwLimitGb * 0.85 ? 'var(--amber)' : 'var(--ok)';
+
+    $('mCpuTxt').textContent = `${m.cpuPct}% (${m.cpuCount} vCPU)`;
+    $('mCpuBar').style.width = `${m.cpuPct}%`;
+    $('mRamTxt').textContent = `${ramUsedGb} / ${ramTotGb} Go (${ramPct}%)`;
+    $('mRamBar').style.width = `${ramPct}%`;
+    $('mDiskTxt').textContent = `${diskUsedGb} / ${diskTotGb} Go (${diskPct}%)`;
+    $('mDiskBar').style.width = `${diskPct}%`;
+    $('mBwTxt').textContent = `${m.txGb} / ${m.bwQuotaGb} Go (seuil ${m.bwLimitGb})`;
+    $('mBwBar').style.width = `${bwPct}%`;
+    $('mBwBar').style.background = m.txGb >= m.bwLimitGb ? 'var(--live)' : 'var(--ok)';
+  }
+
+  async function loadWatchdogConfig() {
+    const res = await fetch('/api/watchdog-config');
+    if (!res.ok) return;
+    const d = await res.json();
+    $('wdToken').value = '';
+    $('wdToken').placeholder = d.hasToken ? `Configuré (${d.maskedToken}) — laisser vide pour conserver` : '123456:ABC-DEF...';
+    $('wdChatId').value = d.chatId || '';
+    $('wdHeartbeat').value = d.heartbeatUrl || '';
+    $('wdBwLimit').value = d.bwLimitGb ?? 7500;
+    $('wdCooldown').value = d.alertCooldownS ?? 3600;
+  }
+  $('wdForm').onsubmit = async e => {
+    e.preventDefault();
+    const res = await fetch('/api/watchdog-config', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        telegramBotToken: $('wdToken').value.trim(),
+        chatId: $('wdChatId').value.trim(),
+        heartbeatUrl: $('wdHeartbeat').value.trim(),
+        bwLimitGb: Number($('wdBwLimit').value),
+        alertCooldownS: Number($('wdCooldown').value),
+      }),
+    });
+    if (res.ok) { toast('Paramètres Watchdog enregistrés ✓'); loadWatchdogConfig(); }
+    else toast('Erreur sauvegarde');
+  };
+  $('btnTestTg').onclick = async () => {
+    const res = await fetch('/api/watchdog-test', { method: 'POST' });
+    const d = await res.json();
+    toast(res.ok ? 'Message test Telegram envoyé ✓' : (d.error || 'Échec Telegram'));
+  };
+  $('btnDownloadBackup').onclick = () => { window.location.href = '/api/backup/download'; };
+
   async function refresh() {
-    const res = await fetch('/api/state?channel=ch1');
+    const res = await fetch(`/api/state?channel=${encodeURIComponent(currentChannel)}`);
     appData = await res.json();
     const st = appData.state;
+    const sel = $('channelSelect');
+    if (Array.isArray(appData.channels)) {
+      sel.innerHTML = appData.channels.map(c => `<option value="${c}">${c}</option>`).join('');
+      sel.value = currentChannel;
+    }
     const usedGb = (st.storageUsedBytes / (1024 ** 3)).toFixed(2);
     $('storageChip').textContent = `${usedGb} / 80 GB NVMe`;
     $('jobChip').textContent = appData.activeJob ? `EN COURS : ${appData.activeJob}` : 'PRÊT';
     $('jobChip').style.color = appData.activeJob ? 'var(--amber)' : 'var(--ok)';
+    updateMetricsHud(appData.metrics);
 
     if (!playlistItems.length && st.playlist && st.playlist.items) {
       playlistItems = [...st.playlist.items];
     }
     if (st.hasLogo) {
-      $('stageLogo').src = `/api/logo?channel=ch1&t=${Date.now()}`;
+      $('stageLogo').src = `/api/logo?channel=${encodeURIComponent(currentChannel)}&t=${Date.now()}`;
       $('stageLogo').style.display = 'block';
     } else {
       $('stageLogo').style.display = 'none';
@@ -1249,6 +1536,10 @@
     syncStagePreview();
     updateCanvasLabel();
   }
+
+  setInterval(() => {
+    fetch('/api/metrics').then(r => r.json()).then(updateMetricsHud).catch(() => {});
+  }, 20000);
 
   const es = new EventSource('/api/events');
   es.addEventListener('init', e => {
