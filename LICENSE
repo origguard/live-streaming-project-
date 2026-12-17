@@ -1,0 +1,123 @@
+SPDX-License-Identifier: LicenseRef-Proprietary
+
+================================================================================
+LICENCE PROPRIÉTAIRE — STRICTEMENT NON OPEN-SOURCE (TOUS DROITS RÉSERVÉS)
+PROPRIETARY LICENSE — STRICTLY NON-OPEN-SOURCE (ALL RIGHTS RESERVED)
+================================================================================
+
+Copyright (c) 2026 OrigGuard (origguard). Tous droits réservés. / All Rights Reserved.
+
+================================================================================
+VERSION FRANÇAISE (FAISANT FOI / AUTHORITATIVE)
+================================================================================
+
+1. Nature propriétaire et absence de concession de licence
+Ce logiciel, l'ensemble de son code source, ses scripts système, interfaces web,
+configurations, architectures, ressources visuelles et documentations (ci-après
+« le Logiciel ») sont la propriété exclusive et confidentielle d'OrigGuard
+(origguard).
+
+Ce projet n'est PAS un logiciel libre ni open-source. Aucune licence approuvée
+par l'OSI ou la FSF (telle que MIT, Apache, GPL, BSD ou équivalente) ne
+s'applique au Logiciel.
+
+Aucun droit d'utilisation, d'installation, d'exécution, de copie, de
+modification, de fusion, de publication, de distribution, de sous-licence,
+de location, de vente ou d'exploitation (commerciale ou non commerciale) n'est
+accordé, ni explicitement ni implicitement, sans un contrat de licence écrit et
+dûment signé par le titulaire des droits.
+
+2. Interdictions strictes
+Sauf autorisation écrite, préalable et expresse d'OrigGuard, il est strictement
+interdit à toute personne physique ou morale de :
+  (a) copier, reproduire, dupliquer, cloner à des fins d'exploitation ou
+      redistribuer tout ou partie du Logiciel, sous quelque forme ou support que
+      ce soit ;
+  (b) modifier, adapter, traduire, désassembler, rétro-concevoir, décompiler ou
+      créer des œuvres dérivées à partir du Logiciel ;
+  (c) installer, déployer en production ou en interne, ou exploiter le Logiciel
+      en tant que service hébergé, infogéré ou SaaS / PaaS au profit de tiers ;
+  (d) supprimer, masquer ou altérer toute mention de droit d'auteur, de marque
+      ou de propriété figurant dans le Logiciel ;
+  (e) aspirer, collecter (scraping automatisé) ou utiliser tout ou partie de ce
+      dépôt et de son contenu pour entraîner, affiner, évaluer ou alimenter des
+      modèles d'intelligence artificielle ou d'apprentissage automatique (AI/ML).
+
+3. Accès au dépôt
+La visibilité éventuelle du code source sur une plateforme d'hébergement
+(telle que GitHub) ne confère aucun droit d'utilisation, d'exécution ni de
+réutilisation au-delà de la simple consultation autorisée par les conditions
+générales de la plateforme.
+
+4. Outils tiers système
+Les utilitaires système externes éventuellement installés ou invoqués sur le
+serveur hôte (tels que FFmpeg, Node.js, Nginx, Certbot, yt-dlp, vnStat,
+systemd ou autres paquets système) ne sont pas redistribués dans ce dépôt et
+demeurent régis par leurs licences propres respectives.
+
+5. Absence de garantie et limitation de responsabilité
+LE LOGICIEL EST FOURNI « TEL QUEL » (« AS IS »), SANS GARANTIE D'AUCUNE SORTE,
+EXPRESSE OU IMPLICITE, Y COMPRIS, SANS S'Y LIMITER, LES GARANTIES DE QUALITÉ
+MARCHANDE, D'ADÉQUATION À UN USAGE PARTICULIER OU D'ABSENCE DE CONTREFAÇON.
+EN AUCUN CAS LE TITULAIRE DES DROITS NE SAURAIT ÊTRE TENU RESPONSABLE DE TOUT
+DOMMAGE DIRECT, INDIRECT, ACCESSOIRE, SPÉCIAL OU CONSÉCUTIF RÉSULTANT DE L'ACCÈS
+OU DE L'USAGE NON AUTORISÉ DU LOGICIEL.
+
+6. Contact et licences commerciales
+Toute demande d'autorisation ou de licence commerciale écrite doit être adressée
+à OrigGuard via le dépôt : https://github.com/origguard/live-streaming-project-
+
+================================================================================
+ENGLISH VERSION
+================================================================================
+
+1. Proprietary Nature and No License Grant
+This software, including all source code, system scripts, web interfaces,
+configurations, architectures, visual assets, and documentation (collectively,
+"the Software"), is the exclusive proprietary property of OrigGuard (origguard).
+
+This project is NOT free or open-source software. No OSI- or FSF-approved
+license (such as MIT, Apache, GPL, BSD, or similar) applies to the Software.
+
+No right or license to use, install, execute, copy, modify, merge, publish,
+distribute, sublicense, rent, sell, or commercially or non-commercially exploit
+the Software is granted, expressly or by implication, without a separate
+written license agreement signed by the copyright holder.
+
+2. Strict Prohibitions
+Without prior express written authorization from OrigGuard, any individual or
+legal entity is strictly prohibited from:
+  (a) copying, reproducing, duplicating, cloning for operational use, or
+      redistributing all or any portion of the Software in any form or medium;
+  (b) modifying, adapting, translating, disassembling, reverse engineering,
+      decompiling, or creating derivative works based on the Software;
+  (c) installing, deploying in production or internally, or operating the
+      Software as a hosted, managed, or SaaS / PaaS offering for third parties;
+  (d) removing, obscuring, or altering any copyright, trademark, or proprietary
+      notice contained in the Software;
+  (e) scraping, harvesting, or using all or any portion of this repository or
+      its contents to train, fine-tune, evaluate, or feed artificial
+      intelligence or machine learning (AI/ML) models.
+
+3. Repository Visibility
+Any visibility of the source code on a hosting platform (such as GitHub) does
+not grant any right of use, execution, or reuse beyond mere viewing permitted
+by the platform's Terms of Service.
+
+4. Third-Party System Utilities
+External system utilities optionally installed or invoked on the host server
+(such as FFmpeg, Node.js, Nginx, Certbot, yt-dlp, vnStat, systemd, or other
+operating system packages) are not redistributed within this repository and
+remain governed by their respective licenses.
+
+5. Disclaimer of Warranty and Limitation of Liability
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES ARISING FROM ACCESS TO OR UNAUTHORIZED USE
+OF THE SOFTWARE.
+
+6. Contact and Commercial Licensing
+All inquiries regarding written authorization or commercial licensing must be
+directed to OrigGuard via: https://github.com/origguard/live-streaming-project-

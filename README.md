@@ -35,3 +35,7 @@ ssh root@IP_DU_VPS "tar xzf /root/stream-kit-v2.2-praetor.tar.gz -C /root/ && su
 Installation idempotente ; migration automatique v1/v2 → canal `ch1`.
 
 Documentation complète d'exploitation : [`stream-kit/README.md`](stream-kit/README.md).
+
+## Licence — Logiciel Propriétaire (Non Open-Source)
+
+Copyright © 2026 OrigGuard — Tous droits réservés. Ce projet est strictement propriétaire et non open-source : aucune utilisation, copie, modification, redistribution ou exploitation (commerciale ou SaaS) n'est autorisée sans accord écrit préalable. Voir [LICENSE](LICENSE).
