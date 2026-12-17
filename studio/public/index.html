@@ -702,6 +702,7 @@
     const d = await res.json();
     if (res.ok) {
       $('mKey').value = ''; $('mName').value = ''; $('mCustomUrl').value = '';
+      if (d.streamKeys && d.streamKeys.length) selectedDestIds.add(d.streamKeys[0].id);
       closeKeyModal(); toast('Stream Key enregistrée (chmod 600) ✓'); refresh();
     } else toast(d.error || 'Erreur');
   };

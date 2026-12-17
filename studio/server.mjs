@@ -362,8 +362,13 @@ const server = http.createServer(async (req, res) => {
       ].join('\n'), 'utf8');
 
       // Écriture des destinations .env (chmod 600) à partir des clés sélectionnées
-      const selectedIds = new Set(Array.isArray(b.destinationIds) ? b.destinationIds : []);
       const vault = readVault();
+      const rawIds = Array.isArray(b.destinationIds) ? b.destinationIds : [];
+      // Si aucune case cochée mais qu'une seule clé existe, on la sélectionne automatiquement
+      const selectedIds = new Set(rawIds.length > 0 ? rawIds : (vault.length === 1 ? [vault[0].id] : []));
+      if (selectedIds.size === 0) {
+        return sendJson(res, 400, { error: 'Cochez au moins une destination (YouTube/Facebook) dans Stream destinations avant de lancer le live.' });
+      }
       let destCount = 0;
       for (const k of vault) {
         if (!selectedIds.has(k.id)) continue;

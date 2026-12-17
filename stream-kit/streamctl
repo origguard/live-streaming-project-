@@ -11,7 +11,7 @@
 set -u
 CONF_DIR="${CONF_DIR:-/etc/stream}"
 STREAM_DIR="${STREAM_DIR:-/var/lib/stream}"
-DIR="$(cd "$(dirname "$0")" && pwd)"
+DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 # shellcheck disable=SC1091
 . "$DIR/scheduler.sh"   # fournit day_ok / in_window (main non exécuté)
 
@@ -67,6 +67,11 @@ case "$cmd" in
     [ "${#envs[@]}" -gt 0 ] || { echo "Canal inconnu : $ch"; exit 1; }
     for envf in "${envs[@]}"; do
       out="$(basename "$envf" .env)"
+      if grep -q "REMPLACER" "$envf" 2>/dev/null; then
+        systemctl stop "stream@$out" 2>/dev/null || true
+        echo "ignoré (clé placeholder) : stream@$out"
+        continue
+      fi
       systemctl restart "stream@$out" && echo "relancé : stream@$out"
     done
     ;;
