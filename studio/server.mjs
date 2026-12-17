@@ -16,7 +16,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -31,6 +31,7 @@ const STREAM_DIR = process.env.STREAM_DIR || (IS_VPS ? '/var/lib/stream' : path.
 const CONF_DIR = process.env.CONF_DIR || (IS_VPS ? '/etc/stream' : path.join(__dirname, 'data', 'etc'));
 const KIT_DIR = process.env.KIT_DIR || (IS_VPS ? '/opt/stream' : path.join(ROOT_DIR, 'stream-kit'));
 const VAULT_FILE = path.join(CONF_DIR, 'stream-keys.json');
+const STREAMS_FILE = path.join(CONF_DIR, 'live-streams.json');
 const PLAYLIST_META = ch => path.join(STREAM_DIR, 'channels', ch, 'playlist-order.json');
 const ALLOWED_EXT = new Set(['.mp4', '.mkv', '.mov', '.avi', '.webm', '.m4v', '.ts', '.flv']);
 const CH_RE = /^[a-z0-9]{1,20}$/;
@@ -74,6 +75,90 @@ function publicVault() {
     maskedKey: k.streamKey ? `••••••••${k.streamKey.slice(-4)}` : '••••',
     createdAt: k.createdAt,
   }));
+}
+
+// --- Live Streams History & Runtime Status ---
+function readStreams() {
+  if (!fs.existsSync(STREAMS_FILE)) return [];
+  try {
+    const arr = JSON.parse(fs.readFileSync(STREAMS_FILE, 'utf8'));
+    return Array.isArray(arr) ? arr : [];
+  } catch { return []; }
+}
+function writeStreams(list) {
+  fs.mkdirSync(path.dirname(STREAMS_FILE), { recursive: true });
+  fs.writeFileSync(STREAMS_FILE, JSON.stringify(list.slice(0, 100), null, 2), { encoding: 'utf8', mode: 0o600 });
+  try { fs.chmodSync(STREAMS_FILE, 0o600); } catch {}
+}
+function serviceActive(unit) {
+  if (!IS_VPS || !/^stream@[a-z0-9]+-[a-z0-9]+$/.test(unit)) return 'inactive';
+  try {
+    return execFileSync('systemctl', ['is-active', unit], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || 'inactive';
+  } catch { return 'inactive'; }
+}
+function discoverLegacyRunningStreams(existingList) {
+  const chDir = path.join(CONF_DIR, 'channels');
+  if (!fs.existsSync(chDir)) return [];
+  const trackedServices = new Set();
+  for (const s of existingList) {
+    for (const d of s.destinations || []) {
+      if (d.serviceName) trackedServices.add(d.serviceName);
+    }
+  }
+  const found = [];
+  for (const entry of fs.readdirSync(chDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.env')) continue;
+    const instance = entry.name.slice(0, -4);
+    if (!instance.includes('-')) continue;
+    const svc = `stream@${instance}`;
+    if (trackedServices.has(svc)) continue;
+    const full = path.join(chDir, entry.name);
+    const content = fs.readFileSync(full, 'utf8');
+    if (content.includes('REMPLACER')) continue;
+    const urlLine = content.split(/\r?\n/).find(l => l.startsWith('RTMP_URL=')) || '';
+    const rtmp = urlLine.slice('RTMP_URL='.length).trim();
+    if (!rtmp) continue;
+    const ch = instance.split('-')[0];
+    const libDir = path.join(STREAM_DIR, 'channels', ch, 'library');
+    const incDir = path.join(STREAM_DIR, 'channels', ch, 'incoming');
+    let videos = listFiles(libDir).filter(f => f.name.endsWith('.mp4')).map(f => f.name);
+    if (!videos.length) videos = listFiles(incDir).filter(f => ALLOWED_EXT.has(path.extname(f.name).toLowerCase())).map(f => f.name);
+    const plat = rtmp.includes('facebook') ? 'facebook' : rtmp.includes('twitch') ? 'twitch' : rtmp.includes('kick') ? 'kick' : 'youtube';
+    const st = fs.statSync(full);
+    found.push({
+      id: `env-${instance}`,
+      channel: ch,
+      discovered: true,
+      startedAt: st.mtime.toISOString(),
+      stoppedAt: null,
+      videos,
+      destinations: [{
+        keyId: null,
+        name: instance,
+        platform: plat,
+        maskedKey: `••••••••${rtmp.slice(-4)}`,
+        serviceName: svc,
+      }],
+      settings: { orientation: 'horizontal', resolution: '1280:720', vbitrate: '2500k', fps: 30, schedule: '24/7' },
+    });
+  }
+  return found;
+}
+function getEnrichedStreams() {
+  const saved = readStreams();
+  const discovered = discoverLegacyRunningStreams(saved);
+  return [...saved, ...discovered].map(s => {
+    const dests = (s.destinations || []).map(d => {
+      const active = serviceActive(d.serviceName || '');
+      return { ...d, active };
+    });
+    const isLive = dests.some(d => d.active === 'active' || d.active === 'activating');
+    return {
+      ...s,
+      destinations: dests,
+      runtimeStatus: isLive ? 'live' : 'stopped',
+    };
+  });
 }
 
 // --- SSE Live Console ---
@@ -281,6 +366,7 @@ const server = http.createServer(async (req, res) => {
       channels: listChannels(),
       activeJob,
       streamKeys: publicVault(),
+      liveStreams: getEnrichedStreams(),
       state: getChannelState(ch),
     });
   }
@@ -345,21 +431,28 @@ const server = http.createServer(async (req, res) => {
       const streamKey = String(b.streamKey || '').trim().replace(/[\r\n\s]/g, '');
       const name = String(b.name || `${platform.toUpperCase()} Stream`).trim().slice(0, 60);
       const customUrl = platform === 'custom' ? String(b.customUrl || '').trim() : '';
-      if (!streamKey) return sendJson(res, 400, { error: 'La clé de flux est obligatoire' });
-      if (platform !== 'custom' && /^rtmps?:\/\//i.test(streamKey) && /\/(live2|rtmp|app)\/?$/i.test(streamKey)) {
+      if (!b.id && !streamKey) return sendJson(res, 400, { error: 'La clé de flux est obligatoire' });
+      if (streamKey && platform !== 'custom' && /^rtmps?:\/\//i.test(streamKey) && /\/(live2|rtmp|app)\/?$/i.test(streamKey)) {
         return sendJson(res, 400, { error: 'Vous avez collé la Stream URL au lieu de la Stream Key (ex: xxxx-xxxx-xxxx-xxxx).' });
       }
       const keys = readVault();
       if (b.id) {
         const idx = keys.findIndex(k => k.id === b.id);
-        if (idx >= 0) keys[idx] = { ...keys[idx], name, platform, customUrl, streamKey };
+        if (idx < 0) return sendJson(res, 404, { error: 'Stream Key introuvable' });
+        keys[idx] = {
+          ...keys[idx],
+          name,
+          platform,
+          customUrl,
+          streamKey: streamKey || keys[idx].streamKey,
+        };
       } else {
         keys.unshift({ id: crypto.randomUUID().slice(0, 8), name, platform, customUrl, streamKey, createdAt: new Date().toISOString() });
       }
       writeVault(keys);
       broadcast('log', { level: 'ok', msg: `🔐 Stream Key enregistrée (chmod 600) : ${name} (${platform})` });
       broadcast('refresh', {});
-      return sendJson(res, 201, { ok: true, streamKeys: publicVault() });
+      return sendJson(res, b.id ? 200 : 201, { ok: true, streamKeys: publicVault() });
     } catch (err) { return sendJson(res, 400, { error: err.message }); }
   }
 
@@ -429,16 +522,52 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'Cochez au moins une destination (YouTube/Facebook) dans Stream destinations avant de lancer le live.' });
       }
       let destCount = 0;
+      const destMeta = [];
       for (const k of vault) {
         if (!selectedIds.has(k.id)) continue;
         const meta = PLATFORM_RTMP[k.platform] || PLATFORM_RTMP.custom;
         const rtmpUrl = k.streamKey.startsWith('rtmp') ? k.streamKey : `${k.customUrl || meta.url}${k.streamKey}`;
         const slug = `${k.platform}${k.id}`.replace(/[^a-z0-9]/g, '');
+        const svc = `stream@${ch}-${slug}`;
         const envPath = path.join(CONF_DIR, 'channels', `${ch}-${slug}.env`);
         fs.writeFileSync(envPath, `RTMP_URL=${rtmpUrl}\nPLAYLIST=/var/lib/stream/channels/${ch}/playlist.txt\nLIMIT=${meta.limit}\nRW_TIMEOUT=15000000\n`, { encoding: 'utf8', mode: 0o600 });
         try { fs.chmodSync(envPath, 0o600); } catch {}
+        destMeta.push({
+          keyId: k.id,
+          name: k.name,
+          platform: k.platform,
+          maskedKey: k.streamKey ? `••••••••${k.streamKey.slice(-4)}` : '••••',
+          serviceName: svc,
+        });
         destCount++;
       }
+
+      // Enregistrement dans l'historique des lives avec vidéos + clés dédiées
+      let videos = Array.isArray(b.videos) ? b.videos.map(v => path.basename(String(v))).filter(Boolean) : [];
+      if (!videos.length) {
+        const pm = PLAYLIST_META(ch);
+        if (fs.existsSync(pm)) {
+          try {
+            const parsedPm = JSON.parse(fs.readFileSync(pm, 'utf8'));
+            if (Array.isArray(parsedPm.items)) videos = parsedPm.items.map(v => path.basename(String(v))).filter(Boolean);
+          } catch {}
+        }
+      }
+      if (!videos.length) {
+        const stNow = getChannelState(ch);
+        videos = stNow.media.map(m => m.name);
+      }
+      const streams = readStreams();
+      streams.unshift({
+        id: crypto.randomUUID().slice(0, 8),
+        channel: ch,
+        startedAt: new Date().toISOString(),
+        stoppedAt: null,
+        videos,
+        destinations: destMeta,
+        settings: { orientation, resolution: baseRes, vbitrate, abitrate, fps, schedule },
+      });
+      writeStreams(streams);
 
       broadcast('log', { level: 'ok', msg: `✓ Live configuré (${ch} : ${baseRes}@${fps}fps, ${vbitrate}, ${destCount} destination(s), ${schedule})` });
       const steps = [['normalize.sh', [ch]], ['make-playlist.sh', [ch]]];
@@ -446,6 +575,49 @@ const server = http.createServer(async (req, res) => {
       const r = runScriptSequence(`Lancement Live (${ch})`, steps);
       return sendJson(res, r.ok ? 202 : 409, { ...r, destinations: destCount });
     } catch (err) { return sendJson(res, 400, { error: err.message }); }
+  }
+
+  // Control an active/historical stream (start | stop | restart)
+  if (pathname === '/api/streams/control' && req.method === 'POST') {
+    try {
+      const { streamId = '', action = '' } = await readJsonBody(req);
+      if (!streamId || !['start', 'stop', 'restart'].includes(action)) {
+        return sendJson(res, 400, { error: 'Paramètres invalides' });
+      }
+      const target = getEnrichedStreams().find(s => s.id === streamId);
+      if (!target) return sendJson(res, 404, { error: 'Diffusion introuvable' });
+      const services = (target.destinations || []).map(d => d.serviceName).filter(s => /^stream@[a-z0-9]+-[a-z0-9]+$/.test(s || ''));
+      if (!services.length) return sendJson(res, 400, { error: 'Aucun service systemd associé' });
+
+      if (!IS_VPS) {
+        broadcast('log', { level: 'warn', msg: `[MODE LOCAL] Action simulée : systemctl ${action} ${services.join(' ')}` });
+      } else {
+        for (const svc of services) {
+          execFileSync('systemctl', [action, svc], { stdio: 'ignore' });
+        }
+        broadcast('log', { level: 'ok', msg: `✓ systemctl ${action} exécuté sur : ${services.join(', ')}` });
+      }
+
+      const saved = readStreams();
+      const idx = saved.findIndex(s => s.id === streamId);
+      if (idx >= 0) {
+        if (action === 'stop') saved[idx].stoppedAt = new Date().toISOString();
+        else { saved[idx].startedAt = new Date().toISOString(); saved[idx].stoppedAt = null; }
+        writeStreams(saved);
+      }
+      broadcast('refresh', {});
+      return sendJson(res, 200, { ok: true, simulated: !IS_VPS });
+    } catch (err) { return sendJson(res, 500, { error: err.message }); }
+  }
+
+  // Delete stream history entry
+  if (pathname === '/api/streams' && req.method === 'DELETE') {
+    const id = url.searchParams.get('id') || '';
+    const saved = readStreams().filter(s => s.id !== id);
+    writeStreams(saved);
+    broadcast('log', { level: 'warn', msg: `🗑 Entrée d'historique supprimée (${id})` });
+    broadcast('refresh', {});
+    return sendJson(res, 200, { ok: true });
   }
 
   // Upload Video

@@ -244,16 +244,68 @@
     .radio-row input { accent-color: var(--accent); }
 
     /* STREAM KEYS VIEW */
-    .keys-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; margin-top: 18px; }
+    .keys-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; margin-top: 18px; }
     .key-card {
       background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px;
       display: flex; flex-direction: column; gap: 10px;
+    }
+    .key-videos {
+      margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .key-vid-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 8px; border-radius: 7px; background: var(--surface); border: 1px solid var(--border);
+      font-family: var(--font-mono); font-size: 0.72rem;
     }
     .plat-badge {
       display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 7px;
       font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700; width: fit-content;
       background: var(--accent-soft); color: #c4b5fd; border: 1px solid rgba(108,92,231,0.4);
     }
+
+    /* LIVE STREAMS & HISTORY VIEW */
+    .streams-toolbar {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 18px;
+    }
+    .filter-pills { display: flex; gap: 6px; }
+    .filter-pill {
+      padding: 6px 12px; border-radius: 99px; border: 1px solid var(--border-hi);
+      background: var(--card); color: var(--muted); font-size: 0.78rem; font-weight: 600; cursor: pointer;
+    }
+    .filter-pill.active { background: var(--accent); color: #fff; border-color: var(--accent-hi); }
+    .streams-list { display: flex; flex-direction: column; gap: 14px; }
+    .stream-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .stream-card.is-live { border-color: rgba(255, 71, 87, 0.55); box-shadow: 0 0 0 1px rgba(255, 71, 87, 0.15) inset; }
+    .stream-card-top { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; }
+    .live-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px;
+      font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700;
+    }
+    .live-pill.on { background: rgba(255, 71, 87, 0.16); color: #ff6b81; border: 1px solid rgba(255, 71, 87, 0.45); }
+    .live-pill.off { background: rgba(111, 106, 153, 0.15); color: var(--muted); border: 1px solid var(--border-hi); }
+    .stream-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .stream-box {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+    }
+    .stream-box-title {
+      font-family: var(--font-mono); font-size: 0.7rem; color: var(--dim); text-transform: uppercase;
+      letter-spacing: 0.06em; margin-bottom: 8px;
+    }
+    .dest-chip, .video-chip {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 9px; border-radius: 8px; background: var(--card); border: 1px solid var(--border);
+      margin-bottom: 6px; font-size: 0.8rem;
+    }
+    .dest-chip:last-child, .video-chip:last-child { margin-bottom: 0; }
+    .nav-badge {
+      margin-left: auto; font-family: var(--font-mono); font-size: 0.68rem; font-weight: 700;
+      padding: 2px 7px; border-radius: 99px; background: rgba(255, 71, 87, 0.2); color: #ff6b81;
+    }
+    @media (max-width: 900px) { .stream-cols { grid-template-columns: 1fr; } }
 
     /* MODAL */
     .modal-bg {
@@ -312,7 +364,12 @@
   </div>
   <button class="nav-item active" data-view="wizard" type="button">
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="15" height="10" rx="2"/><path d="M17 10l5-3v10l-5-3"/></svg>
-    <span>Live Streams</span>
+    <span>Nouveau Live</span>
+  </button>
+  <button class="nav-item" data-view="streams" type="button">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+    <span>Lives &amp; Historique</span>
+    <span class="nav-badge hidden" id="navLiveBadge">0</span>
   </button>
   <button class="nav-item" data-view="keys" type="button">
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6M15.5 7.5l3 3"/></svg>
@@ -533,7 +590,26 @@
       </div>
     </div>
 
-    <!-- ==================== VIEW 2: STREAM KEYS VAULT ==================== -->
+    <!-- ==================== VIEW 2: LIVES & HISTORIQUE ==================== -->
+    <div id="viewStreams" class="panel hidden">
+      <div class="streams-toolbar">
+        <div>
+          <div class="panel-title" style="margin-bottom:4px;">Vidéos en live &amp; Historique</div>
+          <div style="font-size:0.84rem; color:var(--muted);">Toutes les vidéos diffusées ou en cours de diffusion avec leurs Stream Keys dédiées.</div>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div class="filter-pills">
+            <button type="button" class="filter-pill active" data-sfilter="all">Tous</button>
+            <button type="button" class="filter-pill" data-sfilter="live">● En direct</button>
+            <button type="button" class="filter-pill" data-sfilter="stopped">■ Arrêtés</button>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="switchView('wizard')">+ Create New Live Stream</button>
+        </div>
+      </div>
+      <div class="streams-list" id="streamsList"></div>
+    </div>
+
+    <!-- ==================== VIEW 3: STREAM KEYS VAULT ==================== -->
     <div id="viewKeys" class="panel hidden">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
         <div>
@@ -614,7 +690,9 @@
   let currentStep = 1;
   let orientation = 'horizontal';
   let selectedPlat = 'youtube';
-  let appData = { streamKeys: [], state: { media: [], playlist: { mode: 'sequential', items: [] }, hasLogo: false } };
+  let editingKeyId = null;
+  let streamFilter = 'all';
+  let appData = { streamKeys: [], liveStreams: [], state: { media: [], playlist: { mode: 'sequential', items: [] }, hasLogo: false } };
   let playlistItems = [];
   let selectedDestIds = new Set();
 
@@ -638,15 +716,27 @@
   }
 
   // Sidebar Navigation
-  document.querySelectorAll('.nav-item').forEach(btn => btn.onclick = () => {
-    document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    currentView = btn.dataset.view;
-    $('viewWizard').classList.toggle('hidden', currentView !== 'wizard');
-    $('viewKeys').classList.toggle('hidden', currentView !== 'keys');
-    $('crumb').textContent = currentView === 'wizard' ? 'Live Streams > Create New Live Stream' : 'Stream Keys';
-    $('pageTitle').textContent = currentView === 'wizard' ? 'Create New Live Stream' : 'Stream Keys';
-  });
+  function switchView(view) {
+    currentView = view;
+    document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+    $('viewWizard').classList.toggle('hidden', view !== 'wizard');
+    $('viewStreams').classList.toggle('hidden', view !== 'streams');
+    $('viewKeys').classList.toggle('hidden', view !== 'keys');
+    if (view === 'wizard') {
+      $('crumb').textContent = 'Live Streams > Create New Live Stream';
+      $('pageTitle').textContent = 'Create New Live Stream';
+    } else if (view === 'streams') {
+      $('crumb').textContent = 'Live Streams > Actifs & Historique';
+      $('pageTitle').textContent = 'Vidéos en live & Historique';
+      $('stageVideo').pause();
+    } else {
+      $('crumb').textContent = 'Stream Keys';
+      $('pageTitle').textContent = 'Stream Keys';
+      $('stageVideo').pause();
+    }
+  }
+  window.switchView = switchView;
+  document.querySelectorAll('.nav-item').forEach(btn => btn.onclick = () => switchView(btn.dataset.view));
 
   // 3-Step Wizard Navigation
   function goStep(n) {
@@ -712,8 +802,21 @@
     kick: 'Collez votre Stream Key depuis Kick Creator Dashboard → Settings → Stream Key.',
     custom: 'Renseignez l\'URL RTMP/RTMPS de votre serveur ainsi que la clé de flux.',
   };
-  window.openKeyModal = () => $('keyModalBg').classList.add('show');
-  window.closeKeyModal = () => $('keyModalBg').classList.remove('show');
+  window.openKeyModal = (keyObj = null) => {
+    editingKeyId = keyObj ? keyObj.id : null;
+    const plat = keyObj ? keyObj.platform : 'youtube';
+    document.querySelectorAll('.plat-opt').forEach(o => o.classList.toggle('active', o.dataset.plat === plat));
+    selectedPlat = plat;
+    $('platHint').innerHTML = hints[selectedPlat];
+    $('customUrlWrap').classList.toggle('hidden', selectedPlat !== 'custom');
+    $('mCustomUrl').value = keyObj ? (keyObj.customUrl || '') : '';
+    $('mName').value = keyObj ? (keyObj.name || '') : '';
+    $('mKey').value = '';
+    $('mKey').required = !editingKeyId;
+    $('mKey').placeholder = editingKeyId ? 'Laisser vide pour conserver la clé actuelle' : 'xxxx-xxxx-xxxx-xxxx';
+    $('keyModalBg').classList.add('show');
+  };
+  window.closeKeyModal = () => { editingKeyId = null; $('keyModalBg').classList.remove('show'); };
   document.querySelectorAll('.plat-opt').forEach(opt => opt.onclick = () => {
     document.querySelectorAll('.plat-opt').forEach(o => o.classList.remove('active'));
     opt.classList.add('active'); selectedPlat = opt.dataset.plat;
@@ -725,6 +828,7 @@
     const res = await fetch('/api/stream-keys', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        id: editingKeyId || undefined,
         platform: selectedPlat,
         streamKey: $('mKey').value.trim(),
         name: $('mName').value.trim(),
@@ -734,7 +838,7 @@
     const d = await res.json();
     if (res.ok) {
       $('mKey').value = ''; $('mName').value = ''; $('mCustomUrl').value = '';
-      if (d.streamKeys && d.streamKeys.length) selectedDestIds.add(d.streamKeys[0].id);
+      if (!editingKeyId && d.streamKeys && d.streamKeys.length) selectedDestIds.add(d.streamKeys[0].id);
       closeKeyModal(); toast('Stream Key enregistrée (chmod 600) ✓'); refresh();
     } else toast(d.error || 'Erreur');
   };
@@ -812,6 +916,7 @@
         schedule: sched,
         loudnorm: $('bLoud').value === 'true',
         banner: $('bBanner').value.trim(),
+        videos: playlistItems,
         destinationIds: Array.from(selectedDestIds),
       }),
     });
@@ -945,6 +1050,7 @@
 
   function renderKeys() {
     const keys = appData.streamKeys || [];
+    const streams = appData.liveStreams || [];
     // Keys View Grid
     const grid = $('keysGrid');
     if (!keys.length) {
@@ -954,8 +1060,42 @@
       for (const k of keys) {
         const card = document.createElement('div');
         card.className = 'key-card';
-        card.innerHTML = `<span class="plat-badge">${k.platform.toUpperCase()}</span><div style="font-weight:700; font-size:0.95rem;"></div><div style="font-family:var(--font-mono); font-size:0.74rem; color:var(--dim);">${k.maskedKey} · ${new Date(k.createdAt).toLocaleDateString()}</div><div style="display:flex; gap:8px; margin-top:4px;"><button class="icon-btn del" type="button">Supprimer</button></div>`;
-        card.querySelector('div').textContent = k.name;
+        // Vidéos diffusées avec cette clé dédiée
+        const vidsSet = new Set();
+        for (const s of streams) {
+          const used = (s.destinations || []).some(d => d.keyId === k.id || (d.maskedKey && d.maskedKey === k.maskedKey && d.platform === k.platform));
+          if (used) (s.videos || []).forEach(v => vidsSet.add(v));
+        }
+        const usedVideos = Array.from(vidsSet);
+
+        card.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="plat-badge">${k.platform.toUpperCase()}</span>
+            <span style="font-family:var(--font-mono); font-size:0.72rem; color:var(--dim);">${usedVideos.length} vidéo(s)</span>
+          </div>
+          <div class="key-title" style="font-weight:700; font-size:0.95rem;"></div>
+          <div style="font-family:var(--font-mono); font-size:0.74rem; color:var(--dim);">${k.maskedKey} · ${new Date(k.createdAt).toLocaleDateString()}</div>
+          <div class="key-videos"></div>
+          <div style="display:flex; gap:8px; margin-top:auto;">
+            <button class="icon-btn edit" type="button">✎ Modifier</button>
+            <button class="icon-btn del" type="button">Supprimer</button>
+          </div>
+        `;
+        card.querySelector('.key-title').textContent = k.name;
+        const kvWrap = card.querySelector('.key-videos');
+        if (!usedVideos.length) {
+          kvWrap.innerHTML = '<div style="font-size:0.74rem; color:var(--dim);">Aucune vidéo diffusée avec cette clé pour le moment.</div>';
+        } else {
+          usedVideos.forEach(vName => {
+            const vr = document.createElement('div');
+            vr.className = 'key-vid-row';
+            vr.innerHTML = `<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span><button class="icon-btn play" type="button" title="Prévisualiser">▶</button>`;
+            vr.querySelector('span').textContent = vName;
+            vr.querySelector('.play').onclick = () => openPreviewModal(vName);
+            kvWrap.appendChild(vr);
+          });
+        }
+        card.querySelector('.edit').onclick = () => openKeyModal(k);
         card.querySelector('.del').onclick = async () => {
           await fetch(`/api/stream-keys?id=${encodeURIComponent(k.id)}`, { method: 'DELETE' });
           selectedDestIds.delete(k.id); refresh();
@@ -986,6 +1126,105 @@
     $('destCounter').textContent = `${selectedDestIds.size}/${keys.length}`;
   }
 
+  document.querySelectorAll('[data-sfilter]').forEach(btn => btn.onclick = () => {
+    document.querySelectorAll('[data-sfilter]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    streamFilter = btn.dataset.sfilter;
+    renderStreams();
+  });
+
+  async function controlStream(streamId, action) {
+    const res = await fetch('/api/streams/control', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ streamId, action }),
+    });
+    const d = await res.json();
+    toast(d.simulated ? `Mode local : systemctl ${action}` : (res.ok ? `Commande ${action} exécutée ✓` : (d.error || 'Erreur')));
+    refresh();
+  }
+
+  function renderStreams() {
+    const all = appData.liveStreams || [];
+    const liveCount = all.filter(s => s.runtimeStatus === 'live').length;
+    const badge = $('navLiveBadge');
+    badge.textContent = liveCount;
+    badge.classList.toggle('hidden', liveCount === 0);
+
+    const list = all.filter(s => streamFilter === 'all' || s.runtimeStatus === streamFilter);
+    const wrap = $('streamsList');
+    if (!list.length) {
+      wrap.innerHTML = '<div class="media-empty">Aucune diffusion enregistrée dans cette vue.<br/>Créez votre premier live depuis <strong>Nouveau Live</strong>.</div>';
+      return;
+    }
+    wrap.innerHTML = '';
+    for (const s of list) {
+      const isLive = s.runtimeStatus === 'live';
+      const card = document.createElement('div');
+      card.className = 'stream-card' + (isLive ? ' is-live' : '');
+      const st = s.settings || {};
+      const dt = s.startedAt ? new Date(s.startedAt).toLocaleString() : '—';
+      card.innerHTML = `
+        <div class="stream-card-top">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span class="live-pill ${isLive ? 'on' : 'off'}">${isLive ? '● EN DIRECT' : '■ ARRÊTÉ'}</span>
+            <span class="quota-chip">${s.channel}</span>
+            <span class="quota-chip">${st.resolution || '1280:720'} · ${st.fps || 30} fps · ${st.vbitrate || '2500k'} · ${st.schedule || '24/7'}</span>
+            <span style="font-family:var(--font-mono); font-size:0.74rem; color:var(--dim);">Démarré : ${dt}</span>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm act-restart">▶ Relancer</button>
+            <button type="button" class="btn btn-outline btn-sm act-stop">■ Arrêter</button>
+            ${!s.discovered ? '<button type="button" class="icon-btn del act-del" title="Supprimer de l\'historique">✕</button>' : ''}
+          </div>
+        </div>
+        <div class="stream-cols">
+          <div class="stream-box">
+            <div class="stream-box-title">Clé(s) Stream Key dédiée(s)</div>
+            <div class="dests-slot"></div>
+          </div>
+          <div class="stream-box">
+            <div class="stream-box-title">Vidéo(s) du live (${(s.videos || []).length})</div>
+            <div class="videos-slot"></div>
+          </div>
+        </div>
+      `;
+      const dSlot = card.querySelector('.dests-slot');
+      if (!(s.destinations || []).length) {
+        dSlot.innerHTML = '<div style="font-size:0.78rem; color:var(--dim);">Aucune destination associée.</div>';
+      } else {
+        for (const d of s.destinations) {
+          const el = document.createElement('div');
+          el.className = 'dest-chip';
+          const act = d.active === 'active' || d.active === 'activating';
+          el.innerHTML = `<div><span class="plat-badge" style="margin-right:8px;">${(d.platform || 'RTMP').toUpperCase()}</span><strong class="d-name"></strong> <span style="font-family:var(--font-mono); font-size:0.72rem; color:var(--dim);">${d.maskedKey || ''}</span></div><span style="font-family:var(--font-mono); font-size:0.72rem; color:${act ? 'var(--ok)' : 'var(--dim)'};">${d.active || 'inactive'}</span>`;
+          el.querySelector('.d-name').textContent = d.name || d.serviceName;
+          dSlot.appendChild(el);
+        }
+      }
+      const vSlot = card.querySelector('.videos-slot');
+      if (!(s.videos || []).length) {
+        vSlot.innerHTML = '<div style="font-size:0.78rem; color:var(--dim);">Aucune vidéo enregistrée.</div>';
+      } else {
+        for (const vName of s.videos) {
+          const el = document.createElement('div');
+          el.className = 'video-chip';
+          el.innerHTML = `<span style="font-family:var(--font-mono); font-size:0.76rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span><button type="button" class="icon-btn play" title="Prévisualiser">▶</button>`;
+          el.querySelector('span').textContent = vName;
+          el.querySelector('.play').onclick = () => openPreviewModal(vName);
+          vSlot.appendChild(el);
+        }
+      }
+      card.querySelector('.act-restart').onclick = () => controlStream(s.id, 'restart');
+      card.querySelector('.act-stop').onclick = () => controlStream(s.id, 'stop');
+      const delBtn = card.querySelector('.act-del');
+      if (delBtn) delBtn.onclick = async () => {
+        await fetch(`/api/streams?id=${encodeURIComponent(s.id)}`, { method: 'DELETE' });
+        refresh();
+      };
+      wrap.appendChild(card);
+    }
+  }
+
   async function refresh() {
     const res = await fetch('/api/state?channel=ch1');
     appData = await res.json();
@@ -1006,6 +1245,7 @@
     }
     renderMedia();
     renderKeys();
+    renderStreams();
     syncStagePreview();
     updateCanvasLabel();
   }
