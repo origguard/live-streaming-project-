@@ -112,6 +112,7 @@ function publicUser(u) {
     channels: u.channels || [],
     quotaGb: Number(u.quotaGb || 10),
     active: u.active !== false,
+    defaultPassword: u.role === 'admin' && verifyPassword('admin1234', u.passwordHash),
     createdAt: u.createdAt,
   };
 }
@@ -1076,6 +1077,101 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, configured: Boolean(clientId && clientSecret) });
     } catch (err) { return sendJson(res, 400, { error: err.message }); }
   }
+  if (pathname === '/api/oauth/youtube/import-json' && req.method === 'POST') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Accès réservé à l\'administrateur' });
+    try {
+      const b = await readJsonBody(req);
+      const raw = typeof b.jsonText === 'string' ? JSON.parse(b.jsonText) : b;
+      const block = raw.web || raw.installed || raw;
+      const clientId = String(block.client_id || '').trim();
+      const clientSecret = String(block.client_secret || '').trim();
+      if (!clientId || !clientSecret) {
+        return sendJson(res, 400, { error: 'JSON Google invalide : client_id et client_secret introuvables.' });
+      }
+      const uris = Array.isArray(block.redirect_uris) ? block.redirect_uris.map(u => String(u).trim()).filter(Boolean) : [];
+      const cur = readYouTubeOAuth();
+      const matchedUri = uris.find(u => u.includes('/api/oauth/youtube/callback')) || uris[0] || cur.redirectUri || '';
+      writeYouTubeOAuth({ ...cur, clientId, clientSecret, redirectUri: matchedUri });
+      broadcast('log', { level: 'ok', msg: '📄 Fichier client_secret.json Google importé (chmod 600).' });
+      broadcast('refresh', {});
+      return sendJson(res, 200, { ok: true, configured: true, clientId, redirectUri: matchedUri });
+    } catch (err) { return sendJson(res, 400, { error: `Import JSON impossible : ${err.message}` }); }
+  }
+
+  // Diagnostic Plug & Play (admin only)
+  if (pathname === '/api/preflight' && req.method === 'GET') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Accès réservé à l\'administrateur' });
+    const hasBin = (bin, args = ['-version']) => {
+      try { execFileSync(bin, args, { stdio: 'ignore', timeout: 2500 }); return true; }
+      catch { return false; }
+    };
+    const checks = [];
+    const ffOk = hasBin('ffmpeg', ['-version']);
+    checks.push({ id: 'ffmpeg', label: 'FFmpeg (encodage & -c copy)', status: ffOk ? 'ok' : 'fail', detail: ffOk ? 'Disponible' : 'Absent du PATH', fix: 'sudo apt-get install -y ffmpeg' });
+    const fpOk = hasBin('ffprobe', ['-version']);
+    checks.push({ id: 'ffprobe', label: 'FFprobe (analyse flux)', status: fpOk ? 'ok' : 'fail', detail: fpOk ? 'Disponible' : 'Absent du PATH', fix: 'sudo apt-get install -y ffmpeg' });
+    const ytDlpOk = hasBin('yt-dlp', ['--version']);
+    checks.push({ id: 'yt-dlp', label: 'yt-dlp (import URL vidéo)', status: ytDlpOk ? 'ok' : 'warn', detail: ytDlpOk ? 'Disponible' : 'Non installé (optionnel si upload direct)', fix: 'sudo curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && sudo chmod +x /usr/local/bin/yt-dlp' });
+
+    if (IS_VPS) {
+      const vnOk = hasBin('vnstat', ['--version']);
+      checks.push({ id: 'vnstat', label: 'vnStat (quota 8 To/mois)', status: vnOk ? 'ok' : 'warn', detail: vnOk ? 'Actif' : 'Absent', fix: 'sudo apt-get install -y vnstat' });
+      const scOk = fs.existsSync('/usr/local/bin/streamctl') || fs.existsSync('/opt/stream/streamctl');
+      checks.push({ id: 'streamctl', label: 'Moteur streamctl & scripts', status: scOk ? 'ok' : 'fail', detail: scOk ? 'Installé dans /opt/stream' : 'Manquant', fix: 'Lancer deploy.sh' });
+      const repoOk = fs.existsSync('/opt/stream/repo/.git');
+      checks.push({ id: 'repo', label: 'Mise à jour 1-clic (/opt/stream/repo)', status: repoOk ? 'ok' : 'warn', detail: repoOk ? 'Prêt' : 'Ancienne installation (/root/live-streaming)', fix: 'curl -fsSL https://raw.githubusercontent.com/origguard/live-streaming-project-/main/deploy.sh | sudo bash' });
+    }
+
+    const metrics = getSystemMetrics();
+    const freeGb = metrics.diskFreeBytes / (1024 ** 3);
+    checks.push({ id: 'disk', label: 'Espace disque libre (>= 5 Go)', status: freeGb >= 5 ? 'ok' : 'warn', detail: `${freeGb.toFixed(1)} Go libres`, fix: 'Purger les anciennes vidéos ou sources processed/' });
+
+    const adm = readUsers().find(u => u.id === user.id);
+    const defaultPw = adm ? verifyPassword('admin1234', adm.passwordHash) : false;
+    checks.push({ id: 'password', label: 'Mot de passe Admin personnalisé', status: defaultPw ? 'warn' : 'ok', detail: defaultPw ? 'Mot de passe par défaut (admin1234) encore actif' : 'Sécurisé', fix: 'Utilisez l\'Assistant Premier Démarrage ou Mon Compte' });
+
+    const ytCfg = readYouTubeOAuth();
+    const ytOk = Boolean(ytCfg.clientId && ytCfg.clientSecret);
+    checks.push({ id: 'oauth', label: 'YouTube OAuth 2.0 configuré', status: ytOk ? 'ok' : 'warn', detail: ytOk ? 'Client ID + Secret enregistrés' : 'Non configuré', fix: 'Importez client_secret.json dans Admin VPS' });
+
+    const mediaTotal = listChannels().reduce((acc, c) => acc + getChannelState(c).media.length, 0);
+    checks.push({ id: 'media', label: 'Vidéo(s) prêtes dans la médiathèque', status: mediaTotal > 0 ? 'ok' : 'warn', detail: `${mediaTotal} vidéo(s)`, fix: 'Uploadez ou importez au moins 1 vidéo dans Nouveau Live' });
+
+    const keysTotal = readVault().length;
+    checks.push({ id: 'keys', label: 'Destination(s) / Stream Key configurée(s)', status: keysTotal > 0 ? 'ok' : 'warn', detail: `${keysTotal} clé(s) dans le coffre`, fix: 'Connectez YouTube (OAuth) ou ajoutez une Stream Key' });
+
+    return sendJson(res, 200, { ok: checks.every(c => c.status !== 'fail'), isVps: IS_VPS, checks });
+  }
+
+  // Self-update 1-clic depuis GitHub (admin only)
+  if (pathname === '/api/admin/self-update' && req.method === 'POST') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Accès réservé à l\'administrateur' });
+    if (!IS_VPS) {
+      return sendJson(res, 200, { ok: true, simulated: true, commit: 'local-dev', message: 'Mode local : mise à jour simulée.' });
+    }
+    const repoDir = '/opt/stream/repo';
+    if (!fs.existsSync(path.join(repoDir, '.git'))) {
+      return sendJson(res, 400, { error: 'Dépôt /opt/stream/repo introuvable. Lancez une fois deploy.sh pour activer la mise à jour 1-clic.' });
+    }
+    try {
+      execFileSync('git', ['-C', repoDir, 'pull', '--ff-only'], { encoding: 'utf8', timeout: 60000 });
+      const studioSrc = path.join(repoDir, 'studio');
+      fs.cpSync(studioSrc, '/opt/stream/studio', { recursive: true, force: true });
+      const kitSrc = path.join(repoDir, 'stream-kit');
+      for (const s of ['run.sh', 'normalize.sh', 'make-playlist.sh', 'add-channel.sh', 'scheduler.sh', 'watchdog.sh', 'streamctl']) {
+        const src = path.join(kitSrc, s);
+        const dst = path.join('/opt/stream', s);
+        if (fs.existsSync(src)) { fs.copyFileSync(src, dst); fs.chmodSync(dst, 0o755); }
+      }
+      const commit = execFileSync('git', ['-C', repoDir, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+      broadcast('log', { level: 'ok', msg: `⬆ Mise à jour déployée (${commit}) — redémarrage automatique du Studio...` });
+      sendJson(res, 200, { ok: true, commit, restarting: true });
+      setTimeout(() => process.exit(0), 600);
+      return;
+    } catch (err) {
+      return sendJson(res, 500, { error: `Échec mise à jour : ${err.message}` });
+    }
+  }
 
   if (pathname === '/api/oauth/youtube/start' && req.method === 'GET') {
     const cfg = readYouTubeOAuth();
@@ -1720,5 +1816,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`StreamKit Studio v4.1 prêt sur http://${HOST}:${PORT} (mode=${IS_VPS ? 'VPS' : 'LOCAL'})`);
+  console.log(`StreamKit Studio v4.2 Plug & Play prêt sur http://${HOST}:${PORT} (mode=${IS_VPS ? 'VPS' : 'LOCAL'})`);
 });

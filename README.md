@@ -36,9 +36,22 @@ Elle associe le moteur système **StreamKit v2.2** (Zero-Transcode `-c copy`, bo
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml) : CI GitHub Actions — shellcheck + les 75 tests sur Ubuntu à chaque push/PR ; l'archive est publiée en artifact (et en release sur tag `v*`). Elle n'est plus versionnée dans le dépôt (zéro dérive archive ↔ scripts).
 - [`PRAETOR-AUDIT-REPORT.md`](PRAETOR-AUDIT-REPORT.md) : rapport d'audit sécurité & correctifs v2 → v2.2.
 - [`CODE-SOURCE-COMPLET.md`](CODE-SOURCE-COMPLET.md) : spécification d'origine v2.
+- [`deploy.sh`](deploy.sh) : installeur **Plug & Play 1-commande** (Ubuntu 22.04–25.10) — installe Node.js, `yt-dlp`, `stream-kit`, **StreamKit Studio v4.2**, Nginx + Certbot HTTPS automatique, UFW et la commande globale `stream-update`.
 - [`LICENSE`](LICENSE) : licence propriétaire strictement non open-source (Tous droits réservés).
 
-## Déploiement rapide sur Hostinger KVM 2
+## Déploiement Plug & Play (1 commande) sur Hostinger KVM 2
+
+Sur un VPS vierge ou existant (Ubuntu 22.04 / 24.04 / 25.10), une seule commande installe le moteur, le Studio web, le certificat HTTPS (via `<IP>.sslip.io` ou `--domain`) et la commande `stream-update` :
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/origguard/live-streaming-project-/main/deploy.sh | sudo bash
+```
+
+Une fois installé :
+- Connectez-vous sur `https://IP_DU_VPS.sslip.io` (`admin` / `admin1234` → **Assistant Premier Démarrage** pour sécuriser le mot de passe et importer en 1 clic le fichier `client_secret.json` de Google Cloud).
+- Utilisez le **Diagnostic Plug & Play** (`preflight`) et le bouton **Mettre à jour le VPS (1-clic)** dans l'onglet **Admin VPS** (ou `sudo stream-update` en SSH).
+
+### Déploiement manuel (options avancées)
 
 ```bash
 # Option A — directement depuis le dépôt (aucune archive nécessaire)
@@ -46,7 +59,7 @@ ssh root@IP_DU_VPS "git clone https://github.com/origguard/live-streaming-projec
 
 # Option B — archive locale (générée par `node verify-and-pack.mjs`, ou artifact CI / release GitHub)
 scp stream-kit-v2.2-praetor.tar.gz root@IP_DU_VPS:/root/
-ssh root@IP_DU_VPS "tar xzf /root/stream-kit-v2.2-praetor.tar.gz -C /root/ && sudo bash /root/stream-kit/install.sh"
+ssh root@IP_DU_VPS "tar xzf /root/stream-kit-v2.2-praetor.tar.gz -C /root/ && sudo bash /root/live-streaming/stream-kit/install.sh"
 ```
 
 ### Activer StreamKit Studio v4.0 (HTTPS autonome 24/7)

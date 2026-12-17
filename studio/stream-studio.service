@@ -1,5 +1,5 @@
 [Unit]
-Description=StreamKit Studio v3.0 — Interface Web d'Ingestion & Live Builder (localhost)
+Description=StreamKit Studio v4.2 — Régie Live 24/7 Plug & Play (localhost)
 After=network-online.target
 Wants=network-online.target
 
@@ -15,7 +15,7 @@ Environment=KIT_DIR=/opt/stream
 # Environment=STUDIO_TOKEN=CHANGER_PAR_UN_TOKEN_LONG_ALEATOIRE
 ExecStart=/usr/bin/node /opt/stream/studio/server.mjs
 Restart=always
-RestartSec=5
+RestartSec=2
 NoNewPrivileges=true
 ProtectHome=true
 PrivateTmp=true

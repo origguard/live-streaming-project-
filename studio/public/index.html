@@ -374,6 +374,15 @@
       font-family: var(--font-mono); font-size: 0.66rem; font-weight: 700; padding: 2px 7px; border-radius: 5px;
       background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);
     }
+    .pf-row {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+      padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);
+      font-size: 0.8rem; margin-bottom: 6px;
+    }
+    .pf-dot { font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700; padding: 2px 7px; border-radius: 5px; white-space: nowrap; }
+    .pf-dot.ok { background: rgba(16, 185, 129, 0.15); color: #34d399; }
+    .pf-dot.warn { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+    .pf-dot.fail { background: rgba(255, 71, 87, 0.18); color: #ff6b81; }
 
     /* CONSOLE */
     .console-wrap { margin-top: 20px; background: #070514; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
@@ -852,8 +861,24 @@
             <div class="field"><label>Google Client Secret</label><input type="password" id="ytClientSecret" placeholder="Laisser vide pour conserver" autocomplete="off" /></div>
           </div>
           <div class="field"><label>Redirect URI personnalisée (optionnel, auto-détectée par défaut)</label><input type="url" id="ytRedirectUri" placeholder="https://votre-domaine/api/oauth/youtube/callback" /></div>
-          <button type="submit" class="btn btn-primary btn-sm">Enregistrer YouTube OAuth</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="submit" class="btn btn-primary btn-sm">Enregistrer YouTube OAuth</button>
+            <input type="file" id="ytJsonFile" accept=".json,application/json" hidden />
+            <button type="button" class="btn btn-outline btn-sm" id="btnImportYtJson">📄 Importer client_secret.json (Google Cloud)</button>
+          </div>
         </form>
+
+        <div class="set-card" style="grid-column: 1 / -1;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+            <h3 style="margin-bottom:0;">Diagnostic Plug &amp; Play &amp; Mise à jour 1-clic</h3>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" id="btnRunPreflight">↻ Re-vérifier</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btnOpenOnboard">🚀 Assistant Premier Démarrage</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btnSelfUpdate">⬆ Mettre à jour le VPS (1-clic)</button>
+            </div>
+          </div>
+          <div id="preflightList"><div style="font-size:0.8rem; color:var(--dim);">Analyse du système...</div></div>
+        </div>
       </div>
     </div>
 
@@ -950,6 +975,42 @@
       <div class="info-box">StreamKit va créer le flux RTMP + la diffusion YouTube avec <strong>Démarrage automatique</strong> et enregistrer sa Stream Key dans votre coffre.</div>
       <button type="submit" class="btn yt-btn" style="width:100%;" id="btnYtCreateSubmit">Créer le Live &amp; Importer la clé</button>
     </form>
+  </div>
+</div>
+
+<!-- FIRST-RUN PLUG & PLAY ONBOARDING WIZARD -->
+<div class="modal-bg" id="onboardModalBg">
+  <div class="modal" style="max-width:560px;">
+    <div class="modal-head">
+      <h3 style="font-family:var(--font-display); font-size:1.15rem;">🚀 Assistant Premier Démarrage (Plug &amp; Play)</h3>
+      <button type="button" class="icon-btn" onclick="closeOnboardModal()">✕</button>
+    </div>
+    <p style="font-size:0.83rem; color:var(--muted); margin-bottom:14px;">Configurez l'essentiel en 30 secondes avant votre premier live 24/7.</p>
+
+    <form id="onboardPwForm" style="padding:12px; border-radius:10px; background:var(--card); border:1px solid var(--border); margin-bottom:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <strong style="font-size:0.86rem;">1. Sécuriser le compte Administrateur</strong>
+        <span class="oauth-tag" id="onbPwState">À FAIRE</span>
+      </div>
+      <div class="row-2">
+        <div class="field" style="margin-bottom:8px;"><label>Mot de passe actuel</label><input type="password" id="onbCurPw" value="admin1234" required /></div>
+        <div class="field" style="margin-bottom:8px;"><label>Nouveau mot de passe (8+ car.)</label><input type="password" id="onbNextPw" minlength="8" placeholder="Nouveau mot de passe fort" required /></div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">Enregistrer le nouveau mot de passe</button>
+    </form>
+
+    <div style="padding:12px; border-radius:10px; background:var(--card); border:1px solid var(--border); margin-bottom:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <strong style="font-size:0.86rem;">2. Importer Google Cloud OAuth (optionnel)</strong>
+        <span class="oauth-tag" id="onbYtState">NON CONFIGURÉ</span>
+      </div>
+      <p style="font-size:0.78rem; color:var(--muted); margin-bottom:10px;">Importez directement le fichier <code>client_secret_...json</code> téléchargé depuis Google Cloud Console.</p>
+      <button type="button" class="btn btn-outline btn-sm" id="btnOnbImportJson">📄 Choisir client_secret.json</button>
+    </div>
+
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button type="button" class="btn btn-primary" onclick="closeOnboardModal()">Accéder au Studio &rarr;</button>
+    </div>
   </div>
 </div>
 
@@ -1056,6 +1117,7 @@
       loadWatchdogConfig();
       loadAdminUsers();
       loadYouTubeOAuthConfig();
+      loadPreflight();
     }
   }
   window.switchView = switchView;
@@ -1516,6 +1578,8 @@
       }
     }
 
+    // Auto-sélection intelligente si une seule clé existe dans le coffre
+    if (selectedDestIds.size === 0 && keys.length === 1) selectedDestIds.add(keys[0].id);
     // Builder Destination Checkboxes
     const dList = $('builderDestList');
     if (!keys.length) {
@@ -1814,7 +1878,7 @@
       const d = JSON.parse(e.data);
       $('consoleBox').innerHTML = '';
       (d.recentLogs || []).forEach(l => appendLog(l.ts, l.data.level, l.data.msg));
-      if (!d.recentLogs || !d.recentLogs.length) appendLog(new Date().toISOString().slice(11, 19), 'ok', 'StreamKit Studio v4.1 prêt.');
+      if (!d.recentLogs || !d.recentLogs.length) appendLog(new Date().toISOString().slice(11, 19), 'ok', 'StreamKit Studio v4.2 Plug & Play prêt.');
     });
     sseSource.addEventListener('log', e => { const l = JSON.parse(e.data); appendLog(l.ts, l.data.level, l.data.msg); });
     sseSource.addEventListener('refresh', () => refresh());
@@ -1849,6 +1913,7 @@
     switchView('wizard');
     connectSse();
     refresh();
+    maybeShowOnboard(d.user);
   };
 
   $('btnLogout').onclick = async () => {
@@ -1986,8 +2051,104 @@
     if (res.ok) {
       toast('Configuration YouTube OAuth enregistrée ✓');
       loadYouTubeOAuthConfig();
+      loadPreflight();
       refresh();
     } else toast(d.error || 'Erreur enregistrement OAuth');
+  };
+
+  // Plug & Play : Import client_secret.json + Preflight + Onboarding + Self-Update
+  let onboardPrompted = false;
+  window.openOnboardModal = () => {
+    $('onbPwState').textContent = currentUser?.defaultPassword ? 'À FAIRE' : 'OK ✓';
+    $('onbPwState').style.color = currentUser?.defaultPassword ? '#fbbf24' : '#34d399';
+    const ytOk = Boolean(appData.youtubeOauth?.configured);
+    $('onbYtState').textContent = ytOk ? 'CONFIGURÉ ✓' : 'NON CONFIGURÉ';
+    $('onbYtState').style.color = ytOk ? '#34d399' : '#fbbf24';
+    $('onboardModalBg').classList.add('show');
+  };
+  window.closeOnboardModal = () => $('onboardModalBg').classList.remove('show');
+  function maybeShowOnboard(user) {
+    if (!onboardPrompted && user && user.role === 'admin' && user.defaultPassword) {
+      onboardPrompted = true;
+      setTimeout(() => openOnboardModal(), 350);
+    }
+  }
+  $('btnOpenOnboard').onclick = openOnboardModal;
+
+  async function importGoogleJsonFile(file) {
+    if (!file) return;
+    const jsonText = await file.text();
+    const res = await fetch('/api/oauth/youtube/import-json', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonText }),
+    });
+    const d = await res.json();
+    if (res.ok) {
+      toast('Fichier Google OAuth importé ✓');
+      $('onbYtState').textContent = 'CONFIGURÉ ✓';
+      $('onbYtState').style.color = '#34d399';
+      loadYouTubeOAuthConfig();
+      loadPreflight();
+      refresh();
+    } else toast(d.error || 'JSON Google invalide');
+  }
+  $('btnImportYtJson').onclick = () => $('ytJsonFile').click();
+  $('btnOnbImportJson').onclick = () => $('ytJsonFile').click();
+  $('ytJsonFile').onchange = e => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    importGoogleJsonFile(f);
+  };
+
+  $('onboardPwForm').onsubmit = async e => {
+    e.preventDefault();
+    const res = await fetch('/api/auth/password', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword: $('onbCurPw').value, newPassword: $('onbNextPw').value }),
+    });
+    const d = await res.json();
+    if (res.ok) {
+      if (currentUser) currentUser.defaultPassword = false;
+      $('onbPwState').textContent = 'OK ✓';
+      $('onbPwState').style.color = '#34d399';
+      $('onbCurPw').value = ''; $('onbNextPw').value = '';
+      toast('Mot de passe Admin sécurisé ✓');
+      loadPreflight();
+    } else toast(d.error || 'Erreur mot de passe');
+  };
+
+  async function loadPreflight() {
+    const res = await fetch('/api/preflight');
+    if (!res.ok) return;
+    const d = await res.json();
+    const box = $('preflightList');
+    box.innerHTML = '';
+    for (const c of d.checks || []) {
+      const row = document.createElement('div');
+      row.className = 'pf-row';
+      row.innerHTML = `<div><div style="font-weight:600;" class="pf-l"></div><div style="font-family:var(--font-mono); font-size:0.72rem; color:var(--dim);" class="pf-d"></div>${c.status !== 'ok' && c.fix ? '<div style="font-size:0.72rem; color:#93c5fd; margin-top:2px;" class="pf-f"></div>' : ''}</div><span class="pf-dot ${c.status}">${c.status.toUpperCase()}</span>`;
+      row.querySelector('.pf-l').textContent = c.label;
+      row.querySelector('.pf-d').textContent = c.detail;
+      const fx = row.querySelector('.pf-f');
+      if (fx) fx.textContent = `→ ${c.fix}`;
+      box.appendChild(row);
+    }
+  }
+  $('btnRunPreflight').onclick = async () => { await loadPreflight(); toast('Diagnostic mis à jour ✓'); };
+
+  $('btnSelfUpdate').onclick = async () => {
+    const btn = $('btnSelfUpdate');
+    btn.disabled = true; btn.textContent = 'Mise à jour en cours...';
+    try {
+      const res = await fetch('/api/admin/self-update', { method: 'POST' });
+      const d = await res.json();
+      if (!res.ok) { toast(d.error || 'Échec mise à jour'); return; }
+      if (d.simulated) { toast(d.message); return; }
+      toast(`Mise à jour ${d.commit} appliquée — rechargement...`);
+      setTimeout(() => window.location.reload(), 3500);
+    } finally {
+      btn.disabled = false; btn.textContent = '⬆ Mettre à jour le VPS (1-clic)';
+    }
   };
 
   (async function bootstrapAuth() {
@@ -2014,7 +2175,8 @@
     currentChannel = (d.user.channels && d.user.channels[0] !== '*') ? d.user.channels[0] : 'ch1';
     if (qp.has('yt_connected') || qp.has('yt_error')) switchView('keys');
     connectSse();
-    refresh();
+    await refresh();
+    maybeShowOnboard(d.user);
   })();
 </script>
 </body>
