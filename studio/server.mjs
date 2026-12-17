@@ -465,7 +465,14 @@ const server = http.createServer(async (req, res) => {
       }
 
       const tpl = path.join(destDir, b.title ? `${String(b.title).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 50)}.%(ext)s` : '%(title).50s.%(ext)s');
-      const child = spawn('yt-dlp', ['-f', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b', '--merge-output-format', 'mp4', '-o', tpl, parsed.href]);
+      const ytArgs = ['--no-update', '-f', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b', '--merge-output-format', 'mp4'];
+      const cookiesPath = process.env.YTDLP_COOKIES || path.join(CONF_DIR, 'youtube-cookies.txt');
+      if (fs.existsSync(cookiesPath)) {
+        ytArgs.push('--cookies', cookiesPath);
+        broadcast('log', { level: 'info', msg: `🍪 Authentification yt-dlp via ${cookiesPath}` });
+      }
+      ytArgs.push('-o', tpl, parsed.href);
+      const child = spawn('yt-dlp', ytArgs);
       child.on('error', () => {
         broadcast('log', { level: 'err', msg: '✗ yt-dlp non installé. Sur le VPS : sudo apt-get install -y yt-dlp' });
         activeJob = null; broadcast('job', { status: 'error' });
@@ -473,7 +480,11 @@ const server = http.createServer(async (req, res) => {
       child.stdout.on('data', d => String(d).split(/\r?\n/).filter(Boolean).forEach(l => broadcast('log', { level: 'info', msg: l })));
       child.stderr.on('data', d => String(d).split(/\r?\n/).filter(Boolean).forEach(l => broadcast('log', { level: 'warn', msg: l })));
       child.on('close', code => {
-        broadcast('log', { level: code === 0 ? 'ok' : 'err', msg: code === 0 ? '✓ Import yt-dlp terminé' : `✗ Échec yt-dlp (code=${code})` });
+        if (code === 0) {
+          broadcast('log', { level: 'ok', msg: '✓ Import yt-dlp terminé' });
+        } else {
+          broadcast('log', { level: 'err', msg: `✗ Échec yt-dlp (code=${code}). Si YouTube demande une connexion depuis le VPS, ajoutez vos cookies dans ${cookiesPath} (chmod 600) ou utilisez Upload Video / un lien direct .mp4.` });
+        }
         activeJob = null; broadcast('job', { status: code === 0 ? 'idle' : 'error' }); broadcast('refresh', { channel: ch });
       });
       return sendJson(res, 202, { ok: true, message: 'Import yt-dlp lancé' });
