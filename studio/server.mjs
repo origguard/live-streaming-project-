@@ -34,6 +34,7 @@ const KIT_DIR = process.env.KIT_DIR || (IS_VPS ? '/opt/stream' : path.join(ROOT_
 const VAULT_FILE = path.join(CONF_DIR, 'stream-keys.json');
 const STREAMS_FILE = path.join(CONF_DIR, 'live-streams.json');
 const USERS_FILE = path.join(CONF_DIR, 'users.json');
+const YT_OAUTH_FILE = path.join(CONF_DIR, 'youtube-oauth.json');
 const PLAYLIST_META = ch => path.join(STREAM_DIR, 'channels', ch, 'playlist-order.json');
 const ALLOWED_EXT = new Set(['.mp4', '.mkv', '.mov', '.avi', '.webm', '.m4v', '.ts', '.flv']);
 const CH_RE = /^[a-z0-9]{1,20}$/;
@@ -147,7 +148,7 @@ function getSessionUser(req) {
 }
 function cookieFlags(req, maxAgeSec) {
   const isHttps = req.headers['x-forwarded-proto'] === 'https';
-  return `HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSec}${isHttps ? '; Secure' : ''}`;
+  return `HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}${isHttps ? '; Secure' : ''}`;
 }
 function canAccessChannel(user, ch) {
   if (!user) return false;
@@ -185,10 +186,121 @@ function publicVault(user = null) {
       ownerId: k.ownerId || 'usr-admin',
       name: k.name,
       platform: k.platform,
+      source: k.source || 'manual',
       customUrl: k.customUrl || '',
       maskedKey: k.streamKey ? `••••••••${k.streamKey.slice(-4)}` : '••••',
       createdAt: k.createdAt,
     }));
+}
+
+// --- YouTube OAuth 2.0 & Data API v3 (chmod 600, 0 dependance NPM) ---
+const oauthStates = new Map();
+const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+function readYouTubeOAuth() {
+  let data = { clientId: '', clientSecret: '', redirectUri: '', accounts: [] };
+  if (fs.existsSync(YT_OAUTH_FILE)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(YT_OAUTH_FILE, 'utf8'));
+      if (parsed && typeof parsed === 'object') data = { ...data, ...parsed, accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [] };
+    } catch {}
+  }
+  if (!data.clientId && process.env.YT_OAUTH_CLIENT_ID) data.clientId = process.env.YT_OAUTH_CLIENT_ID;
+  if (!data.clientSecret && process.env.YT_OAUTH_CLIENT_SECRET) data.clientSecret = process.env.YT_OAUTH_CLIENT_SECRET;
+  if (!data.redirectUri && process.env.YT_OAUTH_REDIRECT_URI) data.redirectUri = process.env.YT_OAUTH_REDIRECT_URI;
+  return data;
+}
+function writeYouTubeOAuth(data) {
+  fs.mkdirSync(path.dirname(YT_OAUTH_FILE), { recursive: true });
+  fs.writeFileSync(YT_OAUTH_FILE, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
+  try { fs.chmodSync(YT_OAUTH_FILE, 0o600); } catch {}
+}
+function publicYouTubeAccounts(user) {
+  const cfg = readYouTubeOAuth();
+  return cfg.accounts
+    .filter(a => !user || user.role === 'admin' || a.ownerId === user.id)
+    .map(a => ({
+      id: a.id,
+      ownerId: a.ownerId,
+      channelId: a.channelId,
+      channelTitle: a.channelTitle,
+      channelThumb: a.channelThumb || '',
+      connectedAt: a.connectedAt,
+    }));
+}
+function resolveRedirectUri(req, cfg) {
+  if (cfg.redirectUri) return cfg.redirectUri;
+  const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || `127.0.0.1:${PORT}`).split(',')[0].trim();
+  return `${proto}://${host}/api/oauth/youtube/callback`;
+}
+async function ensureValidYouTubeToken(account, cfg) {
+  if (account.accessToken && account.expiresAt && Date.now() < account.expiresAt - 60000) {
+    return account.accessToken;
+  }
+  if (!account.refreshToken) throw new Error('Token expiré sans refresh_token : reconnectez la chaîne YouTube.');
+  const resp = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: cfg.clientId,
+      client_secret: cfg.clientSecret,
+      refresh_token: account.refreshToken,
+      grant_type: 'refresh_token',
+    }),
+  });
+  const tok = await resp.json();
+  if (!resp.ok || !tok.access_token) {
+    throw new Error(tok.error_description || tok.error || 'Échec rafraîchissement token Google OAuth');
+  }
+  const latest = readYouTubeOAuth();
+  const idx = latest.accounts.findIndex(a => a.id === account.id);
+  const newExp = Date.now() + Number(tok.expires_in || 3600) * 1000;
+  if (idx >= 0) {
+    latest.accounts[idx].accessToken = tok.access_token;
+    latest.accounts[idx].expiresAt = newExp;
+    writeYouTubeOAuth(latest);
+  }
+  account.accessToken = tok.access_token;
+  account.expiresAt = newExp;
+  return tok.access_token;
+}
+async function syncYouTubeStreamKeys(account, cfg) {
+  const token = await ensureValidYouTubeToken(account, cfg);
+  const resp = await fetch('https://www.googleapis.com/youtube/v3/liveStreams?part=snippet,cdn&mine=true&maxResults=25', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    throw new Error(data.error?.message || `Erreur YouTube API HTTP ${resp.status}`);
+  }
+  const items = Array.isArray(data.items) ? data.items : [];
+  const keys = readVault();
+  let synced = 0;
+  for (const item of items) {
+    const streamName = item.cdn?.ingestionInfo?.streamName;
+    if (!streamName) continue;
+    const title = String(item.snippet?.title || `${account.channelTitle} (OAuth)`).trim().slice(0, 60);
+    const idx = keys.findIndex(k => k.ytStreamId === item.id && k.ownerId === account.ownerId);
+    if (idx >= 0) {
+      keys[idx] = { ...keys[idx], name: title, streamKey: streamName, source: 'youtube-oauth', ytAccountId: account.id };
+    } else {
+      keys.unshift({
+        id: crypto.randomUUID().slice(0, 8),
+        ownerId: account.ownerId,
+        name: title,
+        platform: 'youtube',
+        source: 'youtube-oauth',
+        ytAccountId: account.id,
+        ytStreamId: item.id,
+        customUrl: '',
+        streamKey: streamName,
+        createdAt: new Date().toISOString(),
+      });
+    }
+    synced++;
+  }
+  writeVault(keys);
+  return { synced, total: items.length };
 }
 
 // --- Live Streams History & Runtime Status ---
@@ -593,6 +705,85 @@ const server = http.createServer(async (req, res) => {
     return res.end(JSON.stringify({ ok: true }));
   }
 
+  // --- YouTube OAuth 2.0 Callback (protégé par state CSRF à usage unique) ---
+  if (pathname === '/api/oauth/youtube/callback' && req.method === 'GET') {
+    const errParam = url.searchParams.get('error');
+    if (errParam) {
+      res.writeHead(302, { Location: `/?yt_error=${encodeURIComponent(errParam)}` });
+      return res.end();
+    }
+    const stateKey = url.searchParams.get('state') || '';
+    const code = url.searchParams.get('code') || '';
+    const st = oauthStates.get(stateKey);
+    oauthStates.delete(stateKey);
+    if (!st || Date.now() > st.expiresAt || !code) {
+      res.writeHead(302, { Location: '/?yt_error=' + encodeURIComponent('Session OAuth invalide ou expirée') });
+      return res.end();
+    }
+    try {
+      const cfg = readYouTubeOAuth();
+      if (!cfg.clientId || !cfg.clientSecret) throw new Error('OAuth YouTube non configuré');
+      const redirectUri = st.redirectUri || resolveRedirectUri(req, cfg);
+      const tokResp = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code,
+          client_id: cfg.clientId,
+          client_secret: cfg.clientSecret,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code',
+        }),
+      });
+      const tok = await tokResp.json();
+      if (!tokResp.ok || !tok.access_token) {
+        throw new Error(tok.error_description || tok.error || 'Échec échange code OAuth');
+      }
+      const chResp = await fetch('https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true', {
+        headers: { Authorization: `Bearer ${tok.access_token}` },
+      });
+      const chData = await chResp.json();
+      if (!chResp.ok) throw new Error(chData.error?.message || `YouTube channels HTTP ${chResp.status}`);
+      const chItem = chData.items?.[0];
+      if (!chItem) throw new Error('Aucune chaîne YouTube trouvée sur ce compte Google');
+
+      const cur = readYouTubeOAuth();
+      const idx = cur.accounts.findIndex(a => a.channelId === chItem.id && a.ownerId === st.userId);
+      const accountObj = {
+        id: idx >= 0 ? cur.accounts[idx].id : `yt-${crypto.randomUUID().slice(0, 8)}`,
+        ownerId: st.userId,
+        channelId: chItem.id,
+        channelTitle: String(chItem.snippet?.title || 'Chaîne YouTube').slice(0, 80),
+        channelThumb: chItem.snippet?.thumbnails?.default?.url || '',
+        accessToken: tok.access_token,
+        refreshToken: tok.refresh_token || (idx >= 0 ? cur.accounts[idx].refreshToken : ''),
+        expiresAt: Date.now() + Number(tok.expires_in || 3600) * 1000,
+        connectedAt: new Date().toISOString(),
+      };
+      if (idx >= 0) cur.accounts[idx] = accountObj;
+      else cur.accounts.unshift(accountObj);
+      writeYouTubeOAuth(cur);
+
+      let synced = 0;
+      let syncNote = '';
+      try {
+        const sRes = await syncYouTubeStreamKeys(accountObj, cur);
+        synced = sRes.synced;
+      } catch (se) {
+        syncNote = se.message;
+      }
+      broadcast('log', { level: 'ok', msg: `📺 Chaîne YouTube connectée via OAuth : ${accountObj.channelTitle} (${synced} clé(s) synchronisée(s))` });
+      broadcast('refresh', {});
+      const q = new URLSearchParams({ yt_connected: '1', yt_keys: String(synced), yt_channel: accountObj.channelTitle });
+      if (syncNote) q.set('yt_warn', syncNote);
+      res.writeHead(302, { Location: `/?${q.toString()}` });
+      return res.end();
+    } catch (err) {
+      res.writeHead(302, { Location: `/?yt_error=${encodeURIComponent(err.message)}` });
+      return res.end();
+    }
+  }
+
   // --- Auth Gate for all other /api/* endpoints ---
   let user = null;
   if (pathname.startsWith('/api/')) {
@@ -636,11 +827,16 @@ const server = http.createServer(async (req, res) => {
     if (!CH_RE.test(ch)) return sendJson(res, 400, { error: 'Canal invalide' });
     if (!canAccessChannel(user, ch)) return sendJson(res, 403, { error: 'Accès refusé à ce canal' });
     const allStreams = getEnrichedStreams();
+    const ytCfg = readYouTubeOAuth();
     return sendJson(res, 200, {
       user: publicUser(user),
       channels: allowed,
       activeJob,
       streamKeys: publicVault(user),
+      youtubeOauth: {
+        configured: Boolean(ytCfg.clientId && ytCfg.clientSecret),
+        accounts: publicYouTubeAccounts(user),
+      },
       liveStreams: user.role === 'admin' ? allStreams : allStreams.filter(s => canAccessChannel(user, s.channel)),
       metrics: user.role === 'admin' ? getSystemMetrics() : null,
       userStorageBytes: userStorageUsed(user),
@@ -848,6 +1044,177 @@ const server = http.createServer(async (req, res) => {
       broadcast('log', { level: 'ok', msg: '📨 Message test Telegram envoyé avec succès.' });
       return sendJson(res, 200, { ok: true });
     } catch (err) { return sendJson(res, 500, { error: err.message }); }
+  }
+
+  // --- YouTube OAuth 2.0 Config (Admin only) & User Endpoints ---
+  if (pathname === '/api/oauth/youtube/config' && req.method === 'GET') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Accès réservé à l\'administrateur' });
+    const cfg = readYouTubeOAuth();
+    return sendJson(res, 200, {
+      configured: Boolean(cfg.clientId && cfg.clientSecret),
+      clientId: cfg.clientId || '',
+      hasClientSecret: Boolean(cfg.clientSecret),
+      maskedSecret: cfg.clientSecret ? `••••••••${cfg.clientSecret.slice(-4)}` : '',
+      redirectUri: cfg.redirectUri || '',
+      suggestedRedirectUri: resolveRedirectUri(req, { ...cfg, redirectUri: '' }),
+    });
+  }
+  if (pathname === '/api/oauth/youtube/config' && req.method === 'POST') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Accès réservé à l\'administrateur' });
+    try {
+      const b = await readJsonBody(req);
+      const cur = readYouTubeOAuth();
+      const clientId = String(b.clientId ?? cur.clientId ?? '').trim();
+      const clientSecret = String(b.clientSecret || '').trim() || cur.clientSecret || '';
+      const redirectUri = b.redirectUri !== undefined ? String(b.redirectUri).trim() : (cur.redirectUri || '');
+      if (redirectUri && !/^https?:\/\//i.test(redirectUri)) {
+        return sendJson(res, 400, { error: 'Redirect URI invalide (http:// ou https:// requis).' });
+      }
+      writeYouTubeOAuth({ ...cur, clientId, clientSecret, redirectUri });
+      broadcast('log', { level: 'ok', msg: '🔑 Configuration YouTube OAuth enregistrée (chmod 600).' });
+      broadcast('refresh', {});
+      return sendJson(res, 200, { ok: true, configured: Boolean(clientId && clientSecret) });
+    } catch (err) { return sendJson(res, 400, { error: err.message }); }
+  }
+
+  if (pathname === '/api/oauth/youtube/start' && req.method === 'GET') {
+    const cfg = readYouTubeOAuth();
+    if (!cfg.clientId || !cfg.clientSecret) {
+      return sendJson(res, 400, { error: 'YouTube OAuth non configuré. L\'administrateur doit renseigner Client ID et Client Secret dans Admin VPS.' });
+    }
+    const redirectUri = resolveRedirectUri(req, cfg);
+    const stateKey = crypto.randomBytes(32).toString('hex');
+    oauthStates.set(stateKey, { userId: user.id, redirectUri, expiresAt: Date.now() + OAUTH_STATE_TTL_MS });
+    for (const [k, v] of oauthStates.entries()) {
+      if (Date.now() > v.expiresAt) oauthStates.delete(k);
+    }
+    const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    authUrl.searchParams.set('client_id', cfg.clientId);
+    authUrl.searchParams.set('redirect_uri', redirectUri);
+    authUrl.searchParams.set('response_type', 'code');
+    authUrl.searchParams.set('scope', 'https://www.googleapis.com/auth/youtube.force-ssl');
+    authUrl.searchParams.set('access_type', 'offline');
+    authUrl.searchParams.set('prompt', 'consent');
+    authUrl.searchParams.set('state', stateKey);
+    if (url.searchParams.get('format') === 'json') {
+      return sendJson(res, 200, { url: authUrl.toString(), redirectUri });
+    }
+    res.writeHead(302, { Location: authUrl.toString(), 'Cache-Control': 'no-store' });
+    return res.end();
+  }
+
+  if (pathname === '/api/oauth/youtube/sync' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const cfg = readYouTubeOAuth();
+      if (!cfg.clientId || !cfg.clientSecret) return sendJson(res, 400, { error: 'YouTube OAuth non configuré.' });
+      const targets = cfg.accounts.filter(a => (!b.accountId || a.id === b.accountId) && (user.role === 'admin' || a.ownerId === user.id));
+      if (!targets.length) return sendJson(res, 404, { error: 'Aucun compte YouTube connecté autorisé.' });
+      let totalSynced = 0;
+      for (const acc of targets) {
+        const r = await syncYouTubeStreamKeys(acc, cfg);
+        totalSynced += r.synced;
+      }
+      broadcast('log', { level: 'ok', msg: `🔄 Synchronisation YouTube OAuth : ${totalSynced} clé(s) importée(s)` });
+      broadcast('refresh', {});
+      return sendJson(res, 200, { ok: true, synced: totalSynced, streamKeys: publicVault(user) });
+    } catch (err) { return sendJson(res, 400, { error: err.message }); }
+  }
+
+  if (pathname === '/api/oauth/youtube/create-broadcast' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const cfg = readYouTubeOAuth();
+      if (!cfg.clientId || !cfg.clientSecret) return sendJson(res, 400, { error: 'YouTube OAuth non configuré.' });
+      const account = cfg.accounts.find(a => a.id === b.accountId);
+      if (!account) return sendJson(res, 404, { error: 'Compte YouTube introuvable.' });
+      if (user.role !== 'admin' && account.ownerId !== user.id) return sendJson(res, 403, { error: 'Accès refusé à ce compte YouTube.' });
+
+      const token = await ensureValidYouTubeToken(account, cfg);
+      const title = String(b.title || `Live 24/7 — ${account.channelTitle}`).trim().slice(0, 100);
+      const description = String(b.description || 'Diffusion continue 24/7 via StreamKit Studio').trim().slice(0, 2000);
+      const privacyStatus = ['public', 'unlisted', 'private'].includes(b.privacyStatus) ? b.privacyStatus : 'unlisted';
+      const resolution = b.resolution === '1080p' ? '1080p' : '720p';
+
+      // 1. Créer un liveStream réutilisable pour obtenir une vraie Stream Key permanente
+      const lsResp = await fetch('https://www.googleapis.com/youtube/v3/liveStreams?part=snippet,cdn', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          snippet: { title: `${title} [Key]`.slice(0, 128) },
+          cdn: { frameRate: '30fps', ingestionType: 'rtmp', resolution },
+        }),
+      });
+      const lsData = await lsResp.json();
+      if (!lsResp.ok || !lsData.id) throw new Error(lsData.error?.message || `Échec création liveStream HTTP ${lsResp.status}`);
+
+      // 2. Créer le liveBroadcast (autoStart + autoStop pour déclenchement dès que ffmpeg pousse le flux)
+      const lbResp = await fetch('https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet,status,contentDetails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          snippet: { title, description, scheduledStartTime: new Date(Date.now() + 60000).toISOString() },
+          status: { privacyStatus, selfDeclaredMadeForKids: false },
+          contentDetails: { enableAutoStart: true, enableAutoStop: true, enableDvr: true },
+        }),
+      });
+      const lbData = await lbResp.json();
+      if (!lbResp.ok || !lbData.id) throw new Error(lbData.error?.message || `Échec création liveBroadcast HTTP ${lbResp.status}`);
+
+      // 3. Lier le liveBroadcast au liveStream
+      const bindUrl = `https://www.googleapis.com/youtube/v3/liveBroadcasts/bind?id=${encodeURIComponent(lbData.id)}&part=id,contentDetails&streamId=${encodeURIComponent(lsData.id)}`;
+      const bindResp = await fetch(bindUrl, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+      const bindData = await bindResp.json();
+      if (!bindResp.ok) throw new Error(bindData.error?.message || `Échec liaison liveBroadcast/liveStream HTTP ${bindResp.status}`);
+
+      const streamName = lsData.cdn?.ingestionInfo?.streamName;
+      let createdKeyId = '';
+      if (streamName) {
+        const keys = readVault();
+        createdKeyId = crypto.randomUUID().slice(0, 8);
+        keys.unshift({
+          id: createdKeyId,
+          ownerId: account.ownerId,
+          name: title.slice(0, 60),
+          platform: 'youtube',
+          source: 'youtube-oauth',
+          ytAccountId: account.id,
+          ytStreamId: lsData.id,
+          ytBroadcastId: lbData.id,
+          customUrl: '',
+          streamKey: streamName,
+          createdAt: new Date().toISOString(),
+        });
+        writeVault(keys);
+      }
+
+      const watchUrl = `https://www.youtube.com/watch?v=${lbData.id}`;
+      broadcast('log', { level: 'ok', msg: `🎥 Live YouTube créé via OAuth : "${title}" (${privacyStatus}) -> ${watchUrl}` });
+      broadcast('refresh', {});
+      return sendJson(res, 201, { ok: true, broadcastId: lbData.id, streamId: lsData.id, keyId: createdKeyId, watchUrl, streamKeyName: title, streamKeys: publicVault(user) });
+    } catch (err) { return sendJson(res, 400, { error: err.message }); }
+  }
+
+  if (pathname === '/api/oauth/youtube/account' && req.method === 'DELETE') {
+    const id = url.searchParams.get('id') || '';
+    const cfg = readYouTubeOAuth();
+    const target = cfg.accounts.find(a => a.id === id);
+    if (!target) return sendJson(res, 404, { error: 'Compte YouTube introuvable.' });
+    if (user.role !== 'admin' && target.ownerId !== user.id) return sendJson(res, 403, { error: 'Accès refusé.' });
+    if (target.refreshToken || target.accessToken) {
+      try {
+        await fetch('https://oauth2.googleapis.com/revoke', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ token: target.refreshToken || target.accessToken }),
+        });
+      } catch {}
+    }
+    cfg.accounts = cfg.accounts.filter(a => a.id !== id);
+    writeYouTubeOAuth(cfg);
+    broadcast('log', { level: 'warn', msg: `🔌 Chaîne YouTube déconnectée : ${target.channelTitle}` });
+    broadcast('refresh', {});
+    return sendJson(res, 200, { ok: true, accounts: publicYouTubeAccounts(user) });
   }
 
   // 1-Click Backup Download (.tar.gz — admin only)
@@ -1353,5 +1720,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`StreamKit Studio v4.0 prêt sur http://${HOST}:${PORT} (mode=${IS_VPS ? 'VPS' : 'LOCAL'})`);
+  console.log(`StreamKit Studio v4.1 prêt sur http://${HOST}:${PORT} (mode=${IS_VPS ? 'VPS' : 'LOCAL'})`);
 });

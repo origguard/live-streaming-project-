@@ -357,6 +357,23 @@
       padding: 11px 13px; border-radius: 9px; background: rgba(59, 130, 246, 0.12);
       border: 1px solid rgba(59, 130, 246, 0.35); font-size: 0.78rem; color: #bfdbfe; margin-bottom: 14px;
     }
+    .yt-btn {
+      background: linear-gradient(135deg, #ef4444, #dc2626); color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.18); box-shadow: 0 6px 18px rgba(220, 38, 38, 0.25);
+    }
+    .yt-btn:hover { background: linear-gradient(135deg, #f87171, #ef4444); }
+    .yt-acc-bar { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+    .yt-acc-card {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+      padding: 12px 14px; border-radius: 12px; background: var(--surface);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+    }
+    .yt-acc-left { display: flex; align-items: center; gap: 10px; }
+    .yt-avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; border: 1px solid var(--border-hi); background: var(--card); }
+    .oauth-tag {
+      font-family: var(--font-mono); font-size: 0.66rem; font-weight: 700; padding: 2px 7px; border-radius: 5px;
+      background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);
+    }
 
     /* CONSOLE */
     .console-wrap { margin-top: 20px; background: #070514; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
@@ -718,10 +735,14 @@
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
         <div>
           <div class="panel-title" style="margin-bottom:4px;">Stream Keys Vault (<code>chmod 600</code>)</div>
-          <div style="font-size:0.84rem; color:var(--muted);">Enregistrez vos clés YouTube, Facebook (RTMPS 7h50), Twitch, Kick ou Custom RTMP une seule fois.</div>
+          <div style="font-size:0.84rem; color:var(--muted);">Connectez votre chaîne YouTube en 1 clic via OAuth ou collez vos clés manuellement.</div>
         </div>
-        <button class="btn btn-primary" type="button" onclick="openKeyModal()">+ Add Stream Key</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn yt-btn" type="button" id="btnConnectYtOauth">▶ Connecter YouTube (OAuth)</button>
+          <button class="btn btn-primary" type="button" onclick="openKeyModal()">+ Add Stream Key</button>
+        </div>
       </div>
+      <div class="yt-acc-bar" id="ytAccountsBar"></div>
       <div class="keys-grid" id="keysGrid"></div>
     </div>
 
@@ -811,6 +832,28 @@
             <button type="button" class="btn btn-outline" id="btnSettingsClone">📱 Cloner canal actif en Shorts 9:16</button>
           </div>
         </div>
+
+        <form class="set-card" id="ytOauthForm" style="grid-column: 1 / -1;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+            <h3 style="margin-bottom:0;">Connexion YouTube OAuth 2.0 (Google Cloud — 0 €)</h3>
+            <span class="oauth-tag" id="ytOauthBadge">NON CONFIGURÉ</span>
+          </div>
+          <div class="info-box" style="margin-bottom:12px;">
+            1. Créez un projet dans <strong>Google Cloud Console</strong> &rarr; Activez <strong>YouTube Data API v3</strong>.<br/>
+            2. <em>Écran de consentement OAuth</em> (Externe) &rarr; ajoutez le scope <code>youtube.force-ssl</code> + votre email dans <em>Test users</em>.<br/>
+            3. <em>Identifiants &rarr; ID client OAuth 2.0 (Application Web)</em> &rarr; ajoutez cette URI de redirection autorisée :<br/>
+            <div style="display:flex; align-items:center; gap:8px; margin-top:6px; flex-wrap:wrap;">
+              <code id="ytRedirectHint" style="background:#070514; padding:4px 8px; border-radius:6px; color:#93c5fd;">—</code>
+              <button type="button" class="icon-btn" id="btnCopyYtUri">Copier URI</button>
+            </div>
+          </div>
+          <div class="row-2">
+            <div class="field"><label>Google Client ID</label><input type="text" id="ytClientId" placeholder="123456789-xxxx.apps.googleusercontent.com" /></div>
+            <div class="field"><label>Google Client Secret</label><input type="password" id="ytClientSecret" placeholder="Laisser vide pour conserver" autocomplete="off" /></div>
+          </div>
+          <div class="field"><label>Redirect URI personnalisée (optionnel, auto-détectée par défaut)</label><input type="url" id="ytRedirectUri" placeholder="https://votre-domaine/api/oauth/youtube/callback" /></div>
+          <button type="submit" class="btn btn-primary btn-sm">Enregistrer YouTube OAuth</button>
+        </form>
       </div>
     </div>
 
@@ -845,6 +888,7 @@
       2. Activez « Démarrage/Arrêt automatiques ».<br/>
       3. Collez votre clé ci-dessous (stockée en <code>chmod 600</code> sur le VPS).
     </div>
+    <button type="button" class="btn yt-btn btn-sm" id="btnModalYtOauth" style="width:100%; margin-bottom:12px;">▶ Ou connecter YouTube en 1 clic (OAuth)</button>
     <form id="keyForm">
       <div class="field hidden" id="customUrlWrap">
         <label>RTMP / RTMPS Server URL</label>
@@ -872,6 +916,40 @@
     </div>
     <video id="modalVideo" controls playsinline style="width:100%; max-height:68vh; border-radius:10px; background:#000;"></video>
     <div style="margin-top:10px; font-size:0.78rem; color:var(--muted);" id="previewModalMeta"></div>
+  </div>
+</div>
+
+<!-- CREATE YOUTUBE LIVE BROADCAST MODAL (OAUTH) -->
+<div class="modal-bg" id="ytLiveModalBg">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 style="font-family:var(--font-display); font-size:1.1rem;">Créer un Live YouTube (OAuth)</h3>
+      <button type="button" class="icon-btn" onclick="closeYtLiveModal()">✕</button>
+    </div>
+    <form id="ytLiveForm">
+      <input type="hidden" id="ytLiveAccountId" />
+      <div class="field"><label>Chaîne YouTube</label><input type="text" id="ytLiveChannelName" readonly /></div>
+      <div class="field"><label>Titre du Live YouTube</label><input type="text" id="ytLiveTitle" placeholder="Mon Live 24/7 en continu" required maxlength="100" /></div>
+      <div class="row-2">
+        <div class="field">
+          <label>Visibilité</label>
+          <select id="ytLivePrivacy">
+            <option value="unlisted">Non répertorié (test sûr)</option>
+            <option value="public">Public</option>
+            <option value="private">Privé</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Résolution flux</label>
+          <select id="ytLiveRes">
+            <option value="720p">720p</option>
+            <option value="1080p">1080p</option>
+          </select>
+        </div>
+      </div>
+      <div class="info-box">StreamKit va créer le flux RTMP + la diffusion YouTube avec <strong>Démarrage automatique</strong> et enregistrer sa Stream Key dans votre coffre.</div>
+      <button type="submit" class="btn yt-btn" style="width:100%;" id="btnYtCreateSubmit">Créer le Live &amp; Importer la clé</button>
+    </form>
   </div>
 </div>
 
@@ -907,7 +985,7 @@
   let selectedPlat = 'youtube';
   let editingKeyId = null;
   let streamFilter = 'all';
-  let appData = { user: null, channels: ['ch1'], streamKeys: [], liveStreams: [], metrics: null, userStorageBytes: 0, state: { media: [], playlist: { mode: 'sequential', items: [] }, hasLogo: false } };
+  let appData = { user: null, channels: ['ch1'], streamKeys: [], youtubeOauth: { configured: false, accounts: [] }, liveStreams: [], metrics: null, userStorageBytes: 0, state: { media: [], playlist: { mode: 'sequential', items: [] }, hasLogo: false } };
   let playlistItems = [];
   let selectedDestIds = new Set();
 
@@ -977,6 +1055,7 @@
       $('stageVideo').pause();
       loadWatchdogConfig();
       loadAdminUsers();
+      loadYouTubeOAuthConfig();
     }
   }
   window.switchView = switchView;
@@ -1099,6 +1178,7 @@
     selectedPlat = plat;
     $('platHint').innerHTML = hints[selectedPlat];
     $('customUrlWrap').classList.toggle('hidden', selectedPlat !== 'custom');
+    $('btnModalYtOauth').classList.toggle('hidden', selectedPlat !== 'youtube');
     $('mCustomUrl').value = keyObj ? (keyObj.customUrl || '') : '';
     $('mName').value = keyObj ? (keyObj.name || '') : '';
     $('mKey').value = '';
@@ -1112,6 +1192,7 @@
     opt.classList.add('active'); selectedPlat = opt.dataset.plat;
     $('platHint').innerHTML = hints[selectedPlat];
     $('customUrlWrap').classList.toggle('hidden', selectedPlat !== 'custom');
+    $('btnModalYtOauth').classList.toggle('hidden', selectedPlat !== 'youtube');
   });
   $('keyForm').onsubmit = async e => {
     e.preventDefault();
@@ -1398,7 +1479,10 @@
 
         card.innerHTML = `
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span class="plat-badge">${k.platform.toUpperCase()}</span>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span class="plat-badge">${k.platform.toUpperCase()}</span>
+              ${k.source === 'youtube-oauth' ? '<span class="oauth-tag">OAUTH</span>' : ''}
+            </div>
             <span style="font-family:var(--font-mono); font-size:0.72rem; color:var(--dim);">${usedVideos.length} vidéo(s)</span>
           </div>
           <div class="key-title" style="font-weight:700; font-size:0.95rem;"></div>
@@ -1717,6 +1801,7 @@
     }
     renderMedia();
     renderKeys();
+    renderYouTubeAccounts();
     renderStreams();
     syncStagePreview();
     updateCanvasLabel();
@@ -1729,7 +1814,7 @@
       const d = JSON.parse(e.data);
       $('consoleBox').innerHTML = '';
       (d.recentLogs || []).forEach(l => appendLog(l.ts, l.data.level, l.data.msg));
-      if (!d.recentLogs || !d.recentLogs.length) appendLog(new Date().toISOString().slice(11, 19), 'ok', 'StreamKit Studio v4.0 prêt.');
+      if (!d.recentLogs || !d.recentLogs.length) appendLog(new Date().toISOString().slice(11, 19), 'ok', 'StreamKit Studio v4.1 prêt.');
     });
     sseSource.addEventListener('log', e => { const l = JSON.parse(e.data); appendLog(l.ts, l.data.level, l.data.msg); });
     sseSource.addEventListener('refresh', () => refresh());
@@ -1773,7 +1858,152 @@
     $('loginScreen').classList.remove('hidden');
   };
 
+  // YouTube OAuth 2.0 UI Handlers
+  async function startYouTubeOauth() {
+    const res = await fetch('/api/oauth/youtube/start?format=json');
+    const d = await res.json();
+    if (!res.ok || !d.url) {
+      toast(d.error || 'OAuth YouTube non configuré (voir Admin VPS)');
+      return;
+    }
+    window.location.href = d.url;
+  }
+  $('btnConnectYtOauth').onclick = startYouTubeOauth;
+  $('btnModalYtOauth').onclick = startYouTubeOauth;
+
+  window.openYtLiveModal = (acc) => {
+    $('ytLiveAccountId').value = acc.id;
+    $('ytLiveChannelName').value = acc.channelTitle;
+    $('ytLiveTitle').value = `Live 24/7 — ${acc.channelTitle}`.slice(0, 100);
+    $('ytLiveModalBg').classList.add('show');
+  };
+  window.closeYtLiveModal = () => $('ytLiveModalBg').classList.remove('show');
+
+  $('ytLiveForm').onsubmit = async e => {
+    e.preventDefault();
+    const btn = $('btnYtCreateSubmit');
+    btn.disabled = true; btn.textContent = 'Création sur YouTube...';
+    try {
+      const res = await fetch('/api/oauth/youtube/create-broadcast', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accountId: $('ytLiveAccountId').value,
+          title: $('ytLiveTitle').value.trim(),
+          privacyStatus: $('ytLivePrivacy').value,
+          resolution: $('ytLiveRes').value,
+        }),
+      });
+      const d = await res.json();
+      if (res.ok) {
+        if (d.keyId) selectedDestIds.add(d.keyId);
+        closeYtLiveModal();
+        toast(`Live créé + clé importée ✓ (${d.watchUrl})`);
+        refresh();
+      } else toast(d.error || 'Échec création Live YouTube');
+    } finally {
+      btn.disabled = false; btn.textContent = 'Créer le Live & Importer la clé';
+    }
+  };
+
+  function renderYouTubeAccounts() {
+    const yt = appData.youtubeOauth || { configured: false, accounts: [] };
+    const bar = $('ytAccountsBar');
+    const btn = $('btnConnectYtOauth');
+    btn.title = yt.configured ? 'Connecter votre chaîne YouTube via Google OAuth' : 'Configurez d\'abord Client ID / Secret dans Admin VPS';
+    const accounts = yt.accounts || [];
+    if (!accounts.length) {
+      bar.innerHTML = yt.configured
+        ? '<div class="info-box" style="margin-bottom:0;">Aucune chaîne YouTube liée à ce compte. Cliquez sur <strong>▶ Connecter YouTube (OAuth)</strong> pour importer vos clés automatiquement.</div>'
+        : '';
+      return;
+    }
+    bar.innerHTML = '';
+    for (const acc of accounts) {
+      const card = document.createElement('div');
+      card.className = 'yt-acc-card';
+      card.innerHTML = `
+        <div class="yt-acc-left">
+          ${acc.channelThumb ? `<img class="yt-avatar" src="${acc.channelThumb}" alt="" />` : '<div class="yt-avatar"></div>'}
+          <div>
+            <div style="font-weight:700; font-size:0.92rem;" class="yt-ch-title"></div>
+            <div style="font-family:var(--font-mono); font-size:0.7rem; color:var(--dim);">ID: ${acc.channelId} · <span style="color:var(--ok);">OAuth connecté</span></div>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm act-sync">↻ Sync Clés</button>
+          <button type="button" class="btn yt-btn btn-sm act-create">+ Nouveau Live YouTube</button>
+          <button type="button" class="icon-btn del act-disc" title="Déconnecter">✕ Déconnecter</button>
+        </div>
+      `;
+      card.querySelector('.yt-ch-title').textContent = acc.channelTitle;
+      card.querySelector('.act-sync').onclick = async () => {
+        const res = await fetch('/api/oauth/youtube/sync', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accountId: acc.id }),
+        });
+        const d = await res.json();
+        toast(res.ok ? `${d.synced} clé(s) YouTube synchronisée(s) ✓` : (d.error || 'Échec sync'));
+        if (res.ok) refresh();
+      };
+      card.querySelector('.act-create').onclick = () => openYtLiveModal(acc);
+      card.querySelector('.act-disc').onclick = async () => {
+        const res = await fetch(`/api/oauth/youtube/account?id=${encodeURIComponent(acc.id)}`, { method: 'DELETE' });
+        if (res.ok) { toast('Chaîne YouTube déconnectée'); refresh(); }
+      };
+      bar.appendChild(card);
+    }
+  }
+
+  async function loadYouTubeOAuthConfig() {
+    const res = await fetch('/api/oauth/youtube/config');
+    if (!res.ok) return;
+    const d = await res.json();
+    $('ytOauthBadge').textContent = d.configured ? 'CONFIGURÉ ✓' : 'NON CONFIGURÉ';
+    $('ytOauthBadge').style.color = d.configured ? '#34d399' : '#fbbf24';
+    $('ytClientId').value = d.clientId || '';
+    $('ytClientSecret').value = '';
+    $('ytClientSecret').placeholder = d.hasClientSecret ? `Configuré (${d.maskedSecret}) — laisser vide pour conserver` : 'GOCSPX-...';
+    $('ytRedirectUri').value = d.redirectUri || '';
+    $('ytRedirectHint').textContent = d.suggestedRedirectUri || `${window.location.origin}/api/oauth/youtube/callback`;
+  }
+  $('btnCopyYtUri').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($('ytRedirectHint').textContent);
+      toast('URI de redirection copiée ✓');
+    } catch {}
+  };
+  $('ytOauthForm').onsubmit = async e => {
+    e.preventDefault();
+    const res = await fetch('/api/oauth/youtube/config', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientId: $('ytClientId').value.trim(),
+        clientSecret: $('ytClientSecret').value.trim(),
+        redirectUri: $('ytRedirectUri').value.trim(),
+      }),
+    });
+    const d = await res.json();
+    if (res.ok) {
+      toast('Configuration YouTube OAuth enregistrée ✓');
+      loadYouTubeOAuthConfig();
+      refresh();
+    } else toast(d.error || 'Erreur enregistrement OAuth');
+  };
+
   (async function bootstrapAuth() {
+    const qp = new URLSearchParams(window.location.search);
+    if (qp.has('yt_connected') || qp.has('yt_error')) {
+      const errMsg = qp.get('yt_error');
+      const ytCh = qp.get('yt_channel') || 'YouTube';
+      const ytKeys = qp.get('yt_keys') || '0';
+      const ytWarn = qp.get('yt_warn');
+      window.history.replaceState({}, '', '/');
+      setTimeout(() => {
+        if (errMsg) toast(`OAuth YouTube : ${errMsg}`);
+        else if (ytWarn) toast(`${ytCh} connecté (${ytWarn})`);
+        else toast(`Chaîne '${ytCh}' connectée · ${ytKeys} clé(s) importée(s) ✓`);
+      }, 250);
+    }
     const res = await fetch('/api/auth/me');
     const d = await res.json();
     if (!d.authenticated) {
@@ -1782,6 +2012,7 @@
     }
     applyRoleUi(d.user);
     currentChannel = (d.user.channels && d.user.channels[0] !== '*') ? d.user.channels[0] : 'ch1';
+    if (qp.has('yt_connected') || qp.has('yt_error')) switchView('keys');
     connectSse();
     refresh();
   })();
