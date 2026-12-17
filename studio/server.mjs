@@ -33,9 +33,11 @@ const CONF_DIR = process.env.CONF_DIR || (IS_VPS ? '/etc/stream' : path.join(__d
 const KIT_DIR = process.env.KIT_DIR || (IS_VPS ? '/opt/stream' : path.join(ROOT_DIR, 'stream-kit'));
 const VAULT_FILE = path.join(CONF_DIR, 'stream-keys.json');
 const STREAMS_FILE = path.join(CONF_DIR, 'live-streams.json');
+const USERS_FILE = path.join(CONF_DIR, 'users.json');
 const PLAYLIST_META = ch => path.join(STREAM_DIR, 'channels', ch, 'playlist-order.json');
 const ALLOWED_EXT = new Set(['.mp4', '.mkv', '.mov', '.avi', '.webm', '.m4v', '.ts', '.flv']);
 const CH_RE = /^[a-z0-9]{1,20}$/;
+const USER_RE = /^[a-zA-Z0-9._-]{2,32}$/;
 
 const PLATFORM_RTMP = {
   youtube:  { url: 'rtmp://a.rtmp.youtube.com/live2/', limit: 0 },
@@ -57,6 +59,114 @@ function ensureChannel(ch) {
 }
 ensureChannel('ch1');
 
+// --- Users, Scrypt Auth & RBAC (chmod 600) ---
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(pw), salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+function verifyPassword(pw, stored) {
+  if (!stored || !stored.includes(':')) return false;
+  const [salt, hashHex] = stored.split(':');
+  const expected = Buffer.from(hashHex, 'hex');
+  const actual = crypto.scryptSync(String(pw), salt, 64);
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+function readUsers() {
+  if (!fs.existsSync(USERS_FILE)) return [];
+  try {
+    const arr = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
+    return Array.isArray(arr) ? arr : [];
+  } catch { return []; }
+}
+function writeUsers(users) {
+  fs.mkdirSync(path.dirname(USERS_FILE), { recursive: true });
+  fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2), { encoding: 'utf8', mode: 0o600 });
+  try { fs.chmodSync(USERS_FILE, 0o600); } catch {}
+}
+function ensureUsers() {
+  let users = readUsers();
+  if (!users.length) {
+    users = [{
+      id: 'usr-admin',
+      username: 'admin',
+      role: 'admin',
+      passwordHash: hashPassword(process.env.STUDIO_ADMIN_PASS || 'admin1234'),
+      channels: ['*'],
+      quotaGb: 80,
+      active: true,
+      createdAt: new Date().toISOString(),
+    }];
+    writeUsers(users);
+  }
+  return users;
+}
+ensureUsers();
+
+function publicUser(u) {
+  return {
+    id: u.id,
+    username: u.username,
+    role: u.role,
+    channels: u.channels || [],
+    quotaGb: Number(u.quotaGb || 10),
+    active: u.active !== false,
+    createdAt: u.createdAt,
+  };
+}
+
+const sessions = new Map();
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+function parseCookies(req) {
+  const out = {};
+  const raw = req.headers.cookie || '';
+  for (const part of raw.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq > 0) out[part.slice(0, eq).trim()] = decodeURIComponent(part.slice(eq + 1).trim());
+  }
+  return out;
+}
+function getSessionUser(req) {
+  const users = ensureUsers();
+  if (STUDIO_TOKEN) {
+    const auth = req.headers.authorization || '';
+    if (auth === `Bearer ${STUDIO_TOKEN}` || req.headers['x-studio-token'] === STUDIO_TOKEN) {
+      return users.find(u => u.role === 'admin' && u.active !== false) || users[0];
+    }
+  }
+  const sid = parseCookies(req).sk_sid;
+  if (!sid) return null;
+  const sess = sessions.get(sid);
+  if (!sess || Date.now() > sess.expiresAt) {
+    if (sess) sessions.delete(sid);
+    return null;
+  }
+  const u = users.find(x => x.id === sess.userId && x.active !== false);
+  if (!u) return null;
+  return u;
+}
+function cookieFlags(req, maxAgeSec) {
+  const isHttps = req.headers['x-forwarded-proto'] === 'https';
+  return `HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSec}${isHttps ? '; Secure' : ''}`;
+}
+function canAccessChannel(user, ch) {
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  return Array.isArray(user.channels) && user.channels.includes(ch);
+}
+function userAllowedChannels(user) {
+  if (!user) return [];
+  if (user.role === 'admin') return listChannels();
+  return (user.channels || []).filter(c => CH_RE.test(c));
+}
+function userStorageUsed(user) {
+  let sum = 0;
+  for (const ch of userAllowedChannels(user)) {
+    sum += dirSize(path.join(STREAM_DIR, 'channels', ch));
+  }
+  return sum;
+}
+
 // --- Stream Keys Vault (chmod 600, jamais renvoyé en clair) ---
 function readVault() {
   if (!fs.existsSync(VAULT_FILE)) return [];
@@ -67,15 +177,18 @@ function writeVault(keys) {
   fs.writeFileSync(VAULT_FILE, JSON.stringify(keys, null, 2), { encoding: 'utf8', mode: 0o600 });
   try { fs.chmodSync(VAULT_FILE, 0o600); } catch {}
 }
-function publicVault() {
-  return readVault().map(k => ({
-    id: k.id,
-    name: k.name,
-    platform: k.platform,
-    customUrl: k.customUrl || '',
-    maskedKey: k.streamKey ? `••••••••${k.streamKey.slice(-4)}` : '••••',
-    createdAt: k.createdAt,
-  }));
+function publicVault(user = null) {
+  return readVault()
+    .filter(k => !user || user.role === 'admin' || k.ownerId === user.id)
+    .map(k => ({
+      id: k.id,
+      ownerId: k.ownerId || 'usr-admin',
+      name: k.name,
+      platform: k.platform,
+      customUrl: k.customUrl || '',
+      maskedKey: k.streamKey ? `••••••••${k.streamKey.slice(-4)}` : '••••',
+      createdAt: k.createdAt,
+    }));
 }
 
 // --- Live Streams History & Runtime Status ---
@@ -273,8 +386,9 @@ function broadcast(event, data) {
     if (recentLogs.length > 150) recentLogs.shift();
   }
   const payload = `event: ${event}\ndata: ${JSON.stringify(entry)}\n\n`;
-  for (const res of sseClients) {
-    try { res.write(payload); } catch { sseClients.delete(res); }
+  for (const client of sseClients) {
+    if (event === 'log' && client.role !== 'admin') continue;
+    try { client.res.write(payload); } catch { sseClients.delete(client); }
   }
 }
 
@@ -425,11 +539,6 @@ function runScriptSequence(label, steps) {
   return { ok: true };
 }
 
-function checkAuth(req) {
-  if (!STUDIO_TOKEN) return true;
-  return req.headers.authorization === `Bearer ${STUDIO_TOKEN}` || req.headers['x-studio-token'] === STUDIO_TOKEN;
-}
-
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -449,38 +558,181 @@ const MIME = {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
-  if (pathname.startsWith('/api/') && !checkAuth(req)) return sendJson(res, 401, { error: 'Non autorisé' });
+
+  // --- Public Auth Endpoints ---
+  if (pathname === '/api/auth/me' && req.method === 'GET') {
+    const u = getSessionUser(req);
+    return sendJson(res, 200, u ? { authenticated: true, user: publicUser(u) } : { authenticated: false });
+  }
+  if (pathname === '/api/auth/login' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const username = String(b.username || '').trim();
+      const password = String(b.password || '');
+      const u = ensureUsers().find(x => x.username === username && x.active !== false);
+      if (!u || !verifyPassword(password, u.passwordHash)) {
+        return sendJson(res, 401, { error: 'Identifiant ou mot de passe incorrect' });
+      }
+      const sid = crypto.randomBytes(24).toString('hex');
+      sessions.set(sid, { userId: u.id, createdAt: Date.now(), expiresAt: Date.now() + SESSION_TTL_MS });
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Set-Cookie': `sk_sid=${sid}; ${cookieFlags(req, 86400)}`,
+      });
+      return res.end(JSON.stringify({ ok: true, user: publicUser(u) }));
+    } catch (err) { return sendJson(res, 400, { error: err.message }); }
+  }
+  if (pathname === '/api/auth/logout' && req.method === 'POST') {
+    const sid = parseCookies(req).sk_sid;
+    if (sid) sessions.delete(sid);
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Set-Cookie': `sk_sid=; ${cookieFlags(req, 0)}`,
+    });
+    return res.end(JSON.stringify({ ok: true }));
+  }
+
+  // --- Auth Gate for all other /api/* endpoints ---
+  let user = null;
+  if (pathname.startsWith('/api/')) {
+    user = getSessionUser(req);
+    if (!user) return sendJson(res, 401, { error: 'Authentification requise' });
+  }
+
+  // Change own password
+  if (pathname === '/api/auth/password' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const cur = String(b.currentPassword || '');
+      const next = String(b.newPassword || '');
+      if (next.length < 8) return sendJson(res, 400, { error: 'Le nouveau mot de passe doit contenir au moins 8 caractères.' });
+      const users = readUsers();
+      const idx = users.findIndex(x => x.id === user.id);
+      if (idx < 0 || !verifyPassword(cur, users[idx].passwordHash)) {
+        return sendJson(res, 403, { error: 'Mot de passe actuel incorrect.' });
+      }
+      users[idx].passwordHash = hashPassword(next);
+      writeUsers(users);
+      return sendJson(res, 200, { ok: true });
+    } catch (err) { return sendJson(res, 400, { error: err.message }); }
+  }
 
   // SSE
   if (pathname === '/api/events' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-    res.write(`event: init\ndata: ${JSON.stringify({ activeJob, recentLogs })}\n\n`);
-    sseClients.add(res);
-    req.on('close', () => sseClients.delete(res));
+    const logs = user.role === 'admin' ? recentLogs : [];
+    res.write(`event: init\ndata: ${JSON.stringify({ activeJob, recentLogs: logs })}\n\n`);
+    const client = { res, role: user.role };
+    sseClients.add(client);
+    req.on('close', () => sseClients.delete(client));
     return;
   }
 
-  // State
+  // State (scoped by tenant / user)
   if (pathname === '/api/state' && req.method === 'GET') {
-    const ch = url.searchParams.get('channel') || 'ch1';
+    const allowed = userAllowedChannels(user);
+    const ch = url.searchParams.get('channel') || allowed[0] || 'ch1';
     if (!CH_RE.test(ch)) return sendJson(res, 400, { error: 'Canal invalide' });
+    if (!canAccessChannel(user, ch)) return sendJson(res, 403, { error: 'Accès refusé à ce canal' });
+    const allStreams = getEnrichedStreams();
     return sendJson(res, 200, {
-      channels: listChannels(),
+      user: publicUser(user),
+      channels: allowed,
       activeJob,
-      streamKeys: publicVault(),
-      liveStreams: getEnrichedStreams(),
-      metrics: getSystemMetrics(),
+      streamKeys: publicVault(user),
+      liveStreams: user.role === 'admin' ? allStreams : allStreams.filter(s => canAccessChannel(user, s.channel)),
+      metrics: user.role === 'admin' ? getSystemMetrics() : null,
+      userStorageBytes: userStorageUsed(user),
       state: getChannelState(ch),
     });
   }
 
-  // Metrics
+  // --- ADMIN-ONLY ROUTES ---
   if (pathname === '/api/metrics' && req.method === 'GET') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Accès réservé à l\'administrateur' });
     return sendJson(res, 200, getSystemMetrics());
   }
 
-  // Create channel
+  if (pathname === '/api/admin/users' && req.method === 'GET') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Accès réservé à l\'administrateur' });
+    const users = readUsers().map(u => ({
+      ...publicUser(u),
+      storageUsedBytes: userStorageUsed(u),
+    }));
+    return sendJson(res, 200, { users });
+  }
+
+  if (pathname === '/api/admin/users' && req.method === 'POST') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Accès réservé à l\'administrateur' });
+    try {
+      const b = await readJsonBody(req);
+      const username = String(b.username || '').trim();
+      const role = b.role === 'admin' ? 'admin' : 'user';
+      const quotaGb = Math.max(1, Math.min(500, Number(b.quotaGb || 20)));
+      const active = b.active !== false;
+      const rawChs = Array.isArray(b.channels)
+        ? b.channels
+        : String(b.channels || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+      const channels = role === 'admin' ? ['*'] : rawChs.filter(c => CH_RE.test(c));
+      if (!USER_RE.test(username)) return sendJson(res, 400, { error: 'Nom d\'utilisateur invalide (2-32 caractères alphanumériques).' });
+      if (role === 'user' && !channels.length) return sendJson(res, 400, { error: 'Attribuez au moins un canal valide (ex: client1).' });
+
+      const users = readUsers();
+      if (b.id) {
+        const idx = users.findIndex(x => x.id === b.id);
+        if (idx < 0) return sendJson(res, 404, { error: 'Utilisateur introuvable' });
+        if (users.some(x => x.username === username && x.id !== b.id)) return sendJson(res, 409, { error: 'Ce nom existe déjà' });
+        users[idx] = {
+          ...users[idx],
+          username,
+          role,
+          channels,
+          quotaGb,
+          active,
+          passwordHash: b.password ? hashPassword(b.password) : users[idx].passwordHash,
+        };
+      } else {
+        if (String(b.password || '').length < 6) return sendJson(res, 400, { error: 'Mot de passe requis (6 caractères minimum).' });
+        if (users.some(x => x.username === username)) return sendJson(res, 409, { error: 'Ce nom existe déjà' });
+        users.push({
+          id: `usr-${crypto.randomUUID().slice(0, 8)}`,
+          username,
+          role,
+          channels,
+          quotaGb,
+          active,
+          passwordHash: hashPassword(b.password),
+          createdAt: new Date().toISOString(),
+        });
+      }
+      if (role === 'user') channels.forEach(c => ensureChannel(c));
+      writeUsers(users);
+      broadcast('log', { level: 'ok', msg: `👤 Compte ${username} (${role}) enregistré.` });
+      return sendJson(res, b.id ? 200 : 201, { ok: true });
+    } catch (err) { return sendJson(res, 400, { error: err.message }); }
+  }
+
+  if (pathname === '/api/admin/users' && req.method === 'DELETE') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Accès réservé à l\'administrateur' });
+    const id = url.searchParams.get('id') || '';
+    if (id === user.id) return sendJson(res, 400, { error: 'Impossible de supprimer votre propre compte connecté.' });
+    const users = readUsers();
+    const target = users.find(u => u.id === id);
+    if (!target) return sendJson(res, 404, { error: 'Utilisateur introuvable' });
+    if (target.role === 'admin' && users.filter(u => u.role === 'admin').length <= 1) {
+      return sendJson(res, 400, { error: 'Impossible de supprimer le dernier administrateur.' });
+    }
+    writeUsers(users.filter(u => u.id !== id));
+    for (const [sid, sess] of sessions.entries()) {
+      if (sess.userId === id) sessions.delete(sid);
+    }
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // Create channel (admin only)
   if (pathname === '/api/channels' && req.method === 'POST') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Accès réservé à l\'administrateur' });
     try {
       const b = await readJsonBody(req);
       const name = String(b.name || '').trim().toLowerCase();
@@ -492,8 +744,9 @@ const server = http.createServer(async (req, res) => {
     } catch (err) { return sendJson(res, 400, { error: err.message }); }
   }
 
-  // Clone channel to Vertical 9:16 (YouTube Shorts Live)
+  // Clone channel to Vertical 9:16 (admin only)
   if (pathname === '/api/channels/clone-vertical' && req.method === 'POST') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Accès réservé à l\'administrateur' });
     try {
       const b = await readJsonBody(req);
       const src = String(b.sourceChannel || 'ch1').trim().toLowerCase();
@@ -545,8 +798,9 @@ const server = http.createServer(async (req, res) => {
     } catch (err) { return sendJson(res, 400, { error: err.message }); }
   }
 
-  // Watchdog config (Telegram, Heartbeat S3, BW quota, Cooldown)
+  // Watchdog config (admin only)
   if (pathname === '/api/watchdog-config' && req.method === 'GET') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Accès réservé à l\'administrateur' });
     const wd = readWatchdogEnv();
     return sendJson(res, 200, {
       hasToken: Boolean(wd.telegramBotToken),
@@ -558,6 +812,7 @@ const server = http.createServer(async (req, res) => {
     });
   }
   if (pathname === '/api/watchdog-config' && req.method === 'POST') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Accès réservé à l\'administrateur' });
     try {
       const b = await readJsonBody(req);
       const cur = readWatchdogEnv();
@@ -574,6 +829,7 @@ const server = http.createServer(async (req, res) => {
     } catch (err) { return sendJson(res, 400, { error: err.message }); }
   }
   if (pathname === '/api/watchdog-test' && req.method === 'POST') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Accès réservé à l\'administrateur' });
     try {
       const wd = readWatchdogEnv();
       if (!wd.telegramBotToken || !wd.telegramChatId) {
@@ -594,8 +850,9 @@ const server = http.createServer(async (req, res) => {
     } catch (err) { return sendJson(res, 500, { error: err.message }); }
   }
 
-  // 1-Click Backup Download (.tar.gz)
+  // 1-Click Backup Download (.tar.gz — admin only)
   if (pathname === '/api/backup/download' && req.method === 'GET') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Accès réservé à l\'administrateur' });
     const tmpTar = path.join(os.tmpdir(), `streamkit-backup-${Date.now()}.tar.gz`);
     try {
       const items = [CONF_DIR];
@@ -629,8 +886,9 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/bumper' && req.method === 'POST') {
     try {
       const b = await readJsonBody(req);
-      const ch = String(b.channel || 'ch1');
+      const ch = String(b.channel || userAllowedChannels(user)[0] || 'ch1');
       if (!CH_RE.test(ch)) return sendJson(res, 400, { error: 'Canal invalide' });
+      if (!canAccessChannel(user, ch)) return sendJson(res, 403, { error: 'Accès refusé à ce canal' });
       if (activeJob) return sendJson(res, 409, { error: `Tâche en cours : ${activeJob}` });
       ensureChannel(ch);
 
@@ -680,13 +938,14 @@ const server = http.createServer(async (req, res) => {
 
   // Stream video file with HTTP Range support (206 Partial Content) for instant preview & seeking
   if (pathname === '/api/media' && req.method === 'GET') {
-    const ch = url.searchParams.get('channel') || 'ch1';
+    const ch = url.searchParams.get('channel') || userAllowedChannels(user)[0] || 'ch1';
     const bucket = url.searchParams.get('bucket') || '';
     const name = path.basename(url.searchParams.get('name') || '');
     const ext = path.extname(name).toLowerCase();
     if (!CH_RE.test(ch) || !['incoming', 'library'].includes(bucket) || !ALLOWED_EXT.has(ext)) {
       res.writeHead(400); return res.end('Paramètres invalides');
     }
+    if (!canAccessChannel(user, ch)) { res.writeHead(403); return res.end('Accès refusé'); }
     const baseDir = path.join(STREAM_DIR, 'channels', ch, bucket);
     const fullPath = path.join(baseDir, name);
     if (!fullPath.startsWith(baseDir) || !fs.existsSync(fullPath)) {
@@ -722,15 +981,16 @@ const server = http.createServer(async (req, res) => {
 
   // Serve channel logo for canvas preview
   if (pathname === '/api/logo' && req.method === 'GET') {
-    const ch = url.searchParams.get('channel') || 'ch1';
+    const ch = url.searchParams.get('channel') || userAllowedChannels(user)[0] || 'ch1';
     if (!CH_RE.test(ch)) { res.writeHead(400); return res.end(); }
+    if (!canAccessChannel(user, ch)) { res.writeHead(403); return res.end(); }
     const p = path.join(STREAM_DIR, 'channels', ch, 'logo.png');
     if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
     return fs.createReadStream(p).pipe(res);
   }
 
-  // Stream Keys CRUD
+  // Stream Keys CRUD (isolated by ownerId)
   if (pathname === '/api/stream-keys' && req.method === 'POST') {
     try {
       const b = await readJsonBody(req);
@@ -746,6 +1006,7 @@ const server = http.createServer(async (req, res) => {
       if (b.id) {
         const idx = keys.findIndex(k => k.id === b.id);
         if (idx < 0) return sendJson(res, 404, { error: 'Stream Key introuvable' });
+        if (user.role !== 'admin' && keys[idx].ownerId !== user.id) return sendJson(res, 403, { error: 'Accès refusé' });
         keys[idx] = {
           ...keys[idx],
           name,
@@ -754,29 +1015,33 @@ const server = http.createServer(async (req, res) => {
           streamKey: streamKey || keys[idx].streamKey,
         };
       } else {
-        keys.unshift({ id: crypto.randomUUID().slice(0, 8), name, platform, customUrl, streamKey, createdAt: new Date().toISOString() });
+        keys.unshift({ id: crypto.randomUUID().slice(0, 8), ownerId: user.id, name, platform, customUrl, streamKey, createdAt: new Date().toISOString() });
       }
       writeVault(keys);
-      broadcast('log', { level: 'ok', msg: `🔐 Stream Key enregistrée (chmod 600) : ${name} (${platform})` });
+      broadcast('log', { level: 'ok', msg: `🔐 Stream Key enregistrée (${user.username}) : ${name} (${platform})` });
       broadcast('refresh', {});
-      return sendJson(res, b.id ? 200 : 201, { ok: true, streamKeys: publicVault() });
+      return sendJson(res, b.id ? 200 : 201, { ok: true, streamKeys: publicVault(user) });
     } catch (err) { return sendJson(res, 400, { error: err.message }); }
   }
 
   if (pathname === '/api/stream-keys' && req.method === 'DELETE') {
     const id = url.searchParams.get('id') || '';
-    const keys = readVault().filter(k => k.id !== id);
-    writeVault(keys);
+    const keys = readVault();
+    const target = keys.find(k => k.id === id);
+    if (!target) return sendJson(res, 404, { error: 'Clé introuvable' });
+    if (user.role !== 'admin' && target.ownerId !== user.id) return sendJson(res, 403, { error: 'Accès refusé' });
+    writeVault(keys.filter(k => k.id !== id));
     broadcast('log', { level: 'warn', msg: `🗑 Stream Key supprimée (${id})` });
     broadcast('refresh', {});
-    return sendJson(res, 200, { ok: true, streamKeys: publicVault() });
+    return sendJson(res, 200, { ok: true, streamKeys: publicVault(user) });
   }
 
   // Save playlist order & mode
   if (pathname === '/api/playlist' && req.method === 'POST') {
     try {
-      const { channel = 'ch1', mode = 'sequential', items = [] } = await readJsonBody(req);
+      const { channel = userAllowedChannels(user)[0] || 'ch1', mode = 'sequential', items = [] } = await readJsonBody(req);
       if (!CH_RE.test(channel)) return sendJson(res, 400, { error: 'Canal invalide' });
+      if (!canAccessChannel(user, channel)) return sendJson(res, 403, { error: 'Accès refusé à ce canal' });
       ensureChannel(channel);
       fs.writeFileSync(PLAYLIST_META(channel), JSON.stringify({ mode, items }, null, 2), 'utf8');
       return sendJson(res, 200, { ok: true });
@@ -787,8 +1052,9 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/launch' && req.method === 'POST') {
     try {
       const b = await readJsonBody(req);
-      const ch = b.channel || 'ch1';
+      const ch = b.channel || userAllowedChannels(user)[0] || 'ch1';
       if (!CH_RE.test(ch)) return sendJson(res, 400, { error: 'Canal invalide' });
+      if (!canAccessChannel(user, ch)) return sendJson(res, 403, { error: 'Accès refusé à ce canal' });
       ensureChannel(ch);
 
       const orientation = b.orientation === 'vertical' ? 'vertical' : 'horizontal';
@@ -822,8 +1088,8 @@ const server = http.createServer(async (req, res) => {
         '',
       ].join('\n'), 'utf8');
 
-      // Écriture des destinations .env (chmod 600) à partir des clés sélectionnées
-      const vault = readVault();
+      // Écriture des destinations .env (chmod 600) à partir des clés autorisées pour cet utilisateur
+      const vault = readVault().filter(k => user.role === 'admin' || k.ownerId === user.id);
       const rawIds = Array.isArray(b.destinationIds) ? b.destinationIds : [];
       // Si aucune case cochée mais qu'une seule clé existe, on la sélectionne automatiquement
       const selectedIds = new Set(rawIds.length > 0 ? rawIds : (vault.length === 1 ? [vault[0].id] : []));
@@ -896,6 +1162,7 @@ const server = http.createServer(async (req, res) => {
       }
       const target = getEnrichedStreams().find(s => s.id === streamId);
       if (!target) return sendJson(res, 404, { error: 'Diffusion introuvable' });
+      if (!canAccessChannel(user, target.channel)) return sendJson(res, 403, { error: 'Accès refusé à ce canal' });
       const services = (target.destinations || []).map(d => d.serviceName).filter(s => /^stream@[a-z0-9]+-[a-z0-9]+$/.test(s || ''));
       if (!services.length) return sendJson(res, 400, { error: 'Aucun service systemd associé' });
 
@@ -923,18 +1190,24 @@ const server = http.createServer(async (req, res) => {
   // Delete stream history entry
   if (pathname === '/api/streams' && req.method === 'DELETE') {
     const id = url.searchParams.get('id') || '';
-    const saved = readStreams().filter(s => s.id !== id);
-    writeStreams(saved);
+    const saved = readStreams();
+    const target = saved.find(s => s.id === id);
+    if (target && !canAccessChannel(user, target.channel)) return sendJson(res, 403, { error: 'Accès refusé' });
+    writeStreams(saved.filter(s => s.id !== id));
     broadcast('log', { level: 'warn', msg: `🗑 Entrée d'historique supprimée (${id})` });
     broadcast('refresh', {});
     return sendJson(res, 200, { ok: true });
   }
 
-  // Upload Video
+  // Upload Video (with RBAC & disk quota)
   if (pathname === '/api/upload' && req.method === 'POST') {
-    const ch = url.searchParams.get('channel') || 'ch1';
+    const ch = url.searchParams.get('channel') || userAllowedChannels(user)[0] || 'ch1';
     const safeName = sanitizeFilename(url.searchParams.get('filename') || '');
     if (!CH_RE.test(ch) || !safeName) return sendJson(res, 400, { error: 'Paramètre ou extension invalide' });
+    if (!canAccessChannel(user, ch)) return sendJson(res, 403, { error: 'Accès refusé à ce canal' });
+    if (userStorageUsed(user) >= Number(user.quotaGb || 20) * 1024 ** 3) {
+      return sendJson(res, 413, { error: `Quota disque dépassé (${user.quotaGb} Go max).` });
+    }
     const destDir = path.join(STREAM_DIR, 'channels', ch, 'incoming');
     fs.mkdirSync(destDir, { recursive: true });
     const partPath = path.join(destDir, `.${safeName}.up`);
@@ -955,8 +1228,9 @@ const server = http.createServer(async (req, res) => {
 
   // Upload Logo PNG
   if (pathname === '/api/upload-logo' && req.method === 'POST') {
-    const ch = url.searchParams.get('channel') || 'ch1';
+    const ch = url.searchParams.get('channel') || userAllowedChannels(user)[0] || 'ch1';
     if (!CH_RE.test(ch)) return sendJson(res, 400, { error: 'Canal invalide' });
+    if (!canAccessChannel(user, ch)) return sendJson(res, 403, { error: 'Accès refusé à ce canal' });
     const dest = path.join(STREAM_DIR, 'channels', ch, 'logo.png');
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     const ws = fs.createWriteStream(dest);
@@ -974,8 +1248,12 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/ingest-url' && req.method === 'POST') {
     try {
       const b = await readJsonBody(req);
-      const ch = b.channel || 'ch1';
+      const ch = b.channel || userAllowedChannels(user)[0] || 'ch1';
       if (!CH_RE.test(ch)) return sendJson(res, 400, { error: 'Canal invalide' });
+      if (!canAccessChannel(user, ch)) return sendJson(res, 403, { error: 'Accès refusé à ce canal' });
+      if (userStorageUsed(user) >= Number(user.quotaGb || 20) * 1024 ** 3) {
+        return sendJson(res, 413, { error: `Quota disque dépassé (${user.quotaGb} Go max).` });
+      }
       const parsed = await validatePublicUrl(b.url);
       const destDir = path.join(STREAM_DIR, 'channels', ch, 'incoming');
       fs.mkdirSync(destDir, { recursive: true });
@@ -1056,10 +1334,11 @@ const server = http.createServer(async (req, res) => {
 
   // Delete media file
   if (pathname === '/api/file' && req.method === 'DELETE') {
-    const ch = url.searchParams.get('channel') || 'ch1';
+    const ch = url.searchParams.get('channel') || userAllowedChannels(user)[0] || 'ch1';
     const bucket = url.searchParams.get('bucket') || '';
     const name = path.basename(url.searchParams.get('name') || '');
     if (!CH_RE.test(ch) || !['incoming', 'library'].includes(bucket) || !name) return sendJson(res, 400, { error: 'Invalide' });
+    if (!canAccessChannel(user, ch)) return sendJson(res, 403, { error: 'Accès refusé à ce canal' });
     const target = path.join(STREAM_DIR, 'channels', ch, bucket, name);
     if (fs.existsSync(target)) { fs.unlinkSync(target); broadcast('refresh', { channel: ch }); }
     return sendJson(res, 200, { ok: true });
@@ -1074,5 +1353,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`StreamKit Studio v3.0 prêt sur http://${HOST}:${PORT} (mode=${IS_VPS ? 'VPS' : 'LOCAL'})`);
+  console.log(`StreamKit Studio v4.0 prêt sur http://${HOST}:${PORT} (mode=${IS_VPS ? 'VPS' : 'LOCAL'})`);
 });

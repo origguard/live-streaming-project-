@@ -375,6 +375,25 @@
     .toast.show { display: block; }
     .hidden { display: none !important; }
 
+    /* LOGIN SCREEN */
+    .login-screen {
+      position: fixed; inset: 0; z-index: 120; background: radial-gradient(circle at 30% 20%, #1c1649, #060514);
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .login-card {
+      width: 100%; max-width: 400px; background: var(--surface); border: 1px solid var(--border-hi);
+      border-radius: 18px; padding: 28px; box-shadow: 0 28px 70px rgba(0,0,0,0.75);
+    }
+    .login-err {
+      padding: 9px 12px; border-radius: 8px; background: rgba(255, 71, 87, 0.14);
+      border: 1px solid rgba(255, 71, 87, 0.4); color: #fda4af; font-size: 0.8rem; margin-bottom: 12px;
+    }
+    .user-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 9px 11px; border-radius: 9px; background: var(--surface); border: 1px solid var(--border);
+      margin-bottom: 7px; font-size: 0.8rem;
+    }
+
     @media (max-width: 1024px) {
       .dual-pane, .builder-grid, .type-grid { grid-template-columns: 1fr; }
       aside { width: 72px; padding: 14px 8px; }
@@ -412,14 +431,19 @@
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6M15.5 7.5l3 3"/></svg>
     <span>Stream Keys</span>
   </button>
-  <button class="nav-item" data-view="settings" type="button">
+  <button class="nav-item" data-view="account" type="button">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+    <span>Mon Compte</span>
+  </button>
+  <button class="nav-item admin-only hidden" data-view="admin" type="button">
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-    <span>Paramètres VPS</span>
+    <span>Admin VPS</span>
   </button>
 
   <div class="side-footer">
-    <strong>HOSTINGER KVM 2 · 0 €/mois</strong>
-    Illimité · Stream-Copy <code>-c copy</code> · Zéro abonnement SaaS.
+    <strong id="sideUserBadge">Non connecté</strong>
+    <div style="margin-bottom:8px;" id="sideRoleHint">StreamKit Studio v4.0</div>
+    <button type="button" class="btn btn-outline btn-sm" id="btnLogout" style="width:100%;">Déconnexion</button>
   </div>
 </aside>
 
@@ -430,11 +454,12 @@
       <div class="page-title" id="pageTitle">Create New Live Stream</div>
     </div>
     <div class="hud-chips">
-      <span class="quota-chip" id="hudCpu">CPU 0%</span>
-      <span class="quota-chip" id="hudRam">RAM —</span>
-      <span class="quota-chip" id="hudBw">Trafic 0 / 8000 Go</span>
-      <span class="quota-chip" id="storageChip">0.00 / 80 GB NVMe</span>
+      <span class="quota-chip admin-only hidden" id="hudCpu">CPU 0%</span>
+      <span class="quota-chip admin-only hidden" id="hudRam">RAM —</span>
+      <span class="quota-chip admin-only hidden" id="hudBw">Trafic 0 / 8000 Go</span>
+      <span class="quota-chip" id="storageChip">0.00 / 20 Go</span>
       <span class="quota-chip" id="jobChip" style="color:var(--ok)">PRÊT</span>
+      <span class="quota-chip" id="topUserChip" style="color:#c4b5fd;">—</span>
     </div>
   </div>
 
@@ -700,9 +725,32 @@
       <div class="keys-grid" id="keysGrid"></div>
     </div>
 
-    <!-- ==================== VIEW 4: PARAMÈTRES VPS & ALERTES ==================== -->
-    <div id="viewSettings" class="panel hidden">
-      <div class="panel-title">Paramètres VPS, Alertes Watchdog &amp; Sauvegardes</div>
+    <!-- ==================== VIEW 4: MON COMPTE (USER + ADMIN) ==================== -->
+    <div id="viewAccount" class="panel hidden">
+      <div class="panel-title">Mon Compte &amp; Sécurité</div>
+      <div class="settings-grid">
+        <div class="set-card">
+          <h3>Profil &amp; Quota Personnel</h3>
+          <div style="font-size:0.86rem; margin-bottom:8px;">Identifiant : <strong id="accUser">—</strong></div>
+          <div style="font-size:0.86rem; margin-bottom:8px;">Rôle : <span class="plat-badge" id="accRole">—</span></div>
+          <div style="font-size:0.86rem; margin-bottom:14px;">Canaux autorisés : <code id="accChannels">—</code></div>
+          <div class="meter-row" style="margin-bottom:0;">
+            <div class="meter-head"><span>Stockage utilisé</span><span id="accQuotaTxt">—</span></div>
+            <div class="meter-track"><div class="meter-fill" id="accQuotaBar" style="width:0%"></div></div>
+          </div>
+        </div>
+        <form class="set-card" id="pwForm">
+          <h3>Changer mon mot de passe</h3>
+          <div class="field"><label>Mot de passe actuel</label><input type="password" id="pwCurrent" required autocomplete="current-password" /></div>
+          <div class="field"><label>Nouveau mot de passe (8 caractères min.)</label><input type="password" id="pwNext" minlength="8" required autocomplete="new-password" /></div>
+          <button type="submit" class="btn btn-primary btn-sm">Mettre à jour</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- ==================== VIEW 5: ADMIN VPS & CLIENTS (ADMIN ONLY) ==================== -->
+    <div id="viewAdmin" class="panel hidden">
+      <div class="panel-title">Administration VPS Hostinger KVM 2 &amp; Comptes Clients</div>
       <div class="settings-grid">
         <div class="set-card">
           <h3>Santé VPS Hostinger KVM 2</h3>
@@ -724,6 +772,22 @@
           </div>
         </div>
 
+        <div class="set-card">
+          <h3>Gestion des Utilisateurs / Clients</h3>
+          <div id="usersList" style="max-height:175px; overflow-y:auto; margin-bottom:12px;"></div>
+          <form id="userCreateForm">
+            <div class="row-2">
+              <div class="field"><label>Identifiant</label><input type="text" id="nuName" placeholder="client1" required /></div>
+              <div class="field"><label>Mot de passe</label><input type="password" id="nuPass" minlength="6" placeholder="6+ car." required /></div>
+            </div>
+            <div class="row-2">
+              <div class="field"><label>Canal(aux) attribués</label><input type="text" id="nuChs" placeholder="client1,client1shorts" required /></div>
+              <div class="field"><label>Quota (Go)</label><input type="text" id="nuQuota" value="20" /></div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm" style="width:100%;">+ Créer un compte client</button>
+          </form>
+        </div>
+
         <form class="set-card" id="wdForm">
           <h3>Alertes Telegram &amp; Dead Man's Switch (S3)</h3>
           <div class="field"><label>TELEGRAM_BOT_TOKEN</label><input type="password" id="wdToken" placeholder="Laisser vide pour conserver" autocomplete="off" /></div>
@@ -740,18 +804,18 @@
         </form>
 
         <div class="set-card">
-          <h3>Sauvegarde &amp; Double Format 9:16</h3>
-          <p style="font-size:0.82rem; color:var(--muted); margin-bottom:14px;">Exportez vos configurations, clés et playlists en 1 clic, ou dupliquez votre canal actif en format vertical <strong>9:16 (YouTube Shorts Live)</strong>.</p>
+          <h3>Sauvegarde Globale &amp; Double Format 9:16</h3>
+          <p style="font-size:0.82rem; color:var(--muted); margin-bottom:14px;">Exportez toutes les configurations, clés et playlists du VPS en 1 clic, ou dupliquez le canal actif en format vertical <strong>9:16 (YouTube Shorts Live)</strong>.</p>
           <div style="display:flex; flex-direction:column; gap:10px;">
-            <button type="button" class="btn btn-primary" id="btnDownloadBackup">⬇ Télécharger Backup (.tar.gz)</button>
+            <button type="button" class="btn btn-primary" id="btnDownloadBackup">⬇ Télécharger Backup Global (.tar.gz)</button>
             <button type="button" class="btn btn-outline" id="btnSettingsClone">📱 Cloner canal actif en Shorts 9:16</button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- LIVE SSE CONSOLE -->
-    <div class="console-wrap">
+    <!-- LIVE SSE CONSOLE (ADMIN ONLY) -->
+    <div class="console-wrap admin-only hidden">
       <div class="console-head">
         <span>CONSOLE RÉGIE TEMPS RÉEL (SSE)</span>
         <span style="color:var(--ok);">● CONNECTÉ</span>
@@ -811,18 +875,39 @@
   </div>
 </div>
 
+<!-- LOGIN OVERLAY -->
+<div class="login-screen hidden" id="loginScreen">
+  <form class="login-card" id="loginForm">
+    <div style="display:flex; align-items:center; gap:10px; margin-bottom:18px;">
+      <div class="side-logo">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="#fff"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+      </div>
+      <div>
+        <div style="font-family:var(--font-display); font-weight:700; font-size:1.15rem;">StreamKit Studio</div>
+        <div style="font-size:0.75rem; color:var(--dim);">Connexion Régie Live 24/7</div>
+      </div>
+    </div>
+    <div class="login-err hidden" id="loginErr"></div>
+    <div class="field"><label>Identifiant</label><input type="text" id="loginUser" required autocomplete="username" /></div>
+    <div class="field"><label>Mot de passe</label><input type="password" id="loginPass" required autocomplete="current-password" /></div>
+    <button type="submit" class="btn btn-primary" style="width:100%;">Se connecter</button>
+  </form>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
   const $ = id => document.getElementById(id);
   let currentView = 'wizard';
   let currentChannel = 'ch1';
+  let currentUser = null;
+  let sseSource = null;
   let currentStep = 1;
   let orientation = 'horizontal';
   let selectedPlat = 'youtube';
   let editingKeyId = null;
   let streamFilter = 'all';
-  let appData = { channels: ['ch1'], streamKeys: [], liveStreams: [], metrics: null, state: { media: [], playlist: { mode: 'sequential', items: [] }, hasLogo: false } };
+  let appData = { user: null, channels: ['ch1'], streamKeys: [], liveStreams: [], metrics: null, userStorageBytes: 0, state: { media: [], playlist: { mode: 'sequential', items: [] }, hasLogo: false } };
   let playlistItems = [];
   let selectedDestIds = new Set();
 
@@ -845,14 +930,32 @@
     box.scrollTop = box.scrollHeight;
   }
 
-  // Sidebar Navigation
+  // Sidebar Navigation + Role UI
+  function applyRoleUi(user) {
+    currentUser = user;
+    const isAdmin = user && user.role === 'admin';
+    document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('hidden', !isAdmin));
+    $('btnAddChannel').classList.toggle('hidden', !isAdmin);
+    $('btnCloneShorts').classList.toggle('hidden', !isAdmin);
+    if (user) {
+      $('sideUserBadge').textContent = `${user.username} (${isAdmin ? 'ADMIN' : 'CRÉATEUR'})`;
+      $('sideRoleHint').textContent = isAdmin ? 'Accès Opérateur VPS KVM 2' : `Quota : ${user.quotaGb} Go`;
+      $('topUserChip').textContent = `${user.username} · ${isAdmin ? 'ADMIN' : 'USER'}`;
+    }
+  }
+
   function switchView(view) {
+    if (view === 'admin' && (!currentUser || currentUser.role !== 'admin')) {
+      toast('Accès réservé à l\'administrateur VPS');
+      return;
+    }
     currentView = view;
     document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === view));
     $('viewWizard').classList.toggle('hidden', view !== 'wizard');
     $('viewStreams').classList.toggle('hidden', view !== 'streams');
     $('viewKeys').classList.toggle('hidden', view !== 'keys');
-    $('viewSettings').classList.toggle('hidden', view !== 'settings');
+    $('viewAccount').classList.toggle('hidden', view !== 'account');
+    $('viewAdmin').classList.toggle('hidden', view !== 'admin');
     if (view === 'wizard') {
       $('crumb').textContent = `Live Streams (${currentChannel}) > Create New Live Stream`;
       $('pageTitle').textContent = 'Create New Live Stream';
@@ -864,11 +967,16 @@
       $('crumb').textContent = 'Stream Keys';
       $('pageTitle').textContent = 'Stream Keys';
       $('stageVideo').pause();
+    } else if (view === 'account') {
+      $('crumb').textContent = 'Mon Compte';
+      $('pageTitle').textContent = 'Mon Compte & Sécurité';
+      $('stageVideo').pause();
     } else {
-      $('crumb').textContent = 'VPS Hostinger KVM 2 > Paramètres';
-      $('pageTitle').textContent = 'Paramètres VPS & Alertes';
+      $('crumb').textContent = 'VPS Hostinger KVM 2 > Administration';
+      $('pageTitle').textContent = 'Administration VPS & Clients';
       $('stageVideo').pause();
       loadWatchdogConfig();
+      loadAdminUsers();
     }
   }
   window.switchView = switchView;
@@ -1506,20 +1614,97 @@
   };
   $('btnDownloadBackup').onclick = () => { window.location.href = '/api/backup/download'; };
 
+  // Account Password Update
+  $('pwForm').onsubmit = async e => {
+    e.preventDefault();
+    const res = await fetch('/api/auth/password', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword: $('pwCurrent').value, newPassword: $('pwNext').value }),
+    });
+    const d = await res.json();
+    if (res.ok) { $('pwCurrent').value = ''; $('pwNext').value = ''; toast('Mot de passe mis à jour ✓'); }
+    else toast(d.error || 'Erreur');
+  };
+
+  // Admin Users Management
+  async function loadAdminUsers() {
+    const res = await fetch('/api/admin/users');
+    if (!res.ok) return;
+    const d = await res.json();
+    const wrap = $('usersList');
+    wrap.innerHTML = '';
+    for (const u of d.users || []) {
+      const row = document.createElement('div');
+      row.className = 'user-row';
+      const usedGb = (u.storageUsedBytes / (1024 ** 3)).toFixed(2);
+      row.innerHTML = `<div><strong class="u-n"></strong> <span class="plat-badge" style="margin-left:6px;">${u.role.toUpperCase()}</span><div style="font-family:var(--font-mono); font-size:0.7rem; color:var(--dim);">Canaux: ${(u.channels || []).join(', ')} · ${usedGb} / ${u.quotaGb} Go</div></div>${u.id !== currentUser?.id ? '<button type="button" class="icon-btn del">✕</button>' : ''}`;
+      row.querySelector('.u-n').textContent = u.username;
+      const del = row.querySelector('.del');
+      if (del) del.onclick = async () => {
+        await fetch(`/api/admin/users?id=${encodeURIComponent(u.id)}`, { method: 'DELETE' });
+        loadAdminUsers();
+      };
+      wrap.appendChild(row);
+    }
+  }
+  $('userCreateForm').onsubmit = async e => {
+    e.preventDefault();
+    const res = await fetch('/api/admin/users', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: $('nuName').value.trim(),
+        password: $('nuPass').value,
+        channels: $('nuChs').value.trim(),
+        quotaGb: Number($('nuQuota').value || 20),
+        role: 'user',
+      }),
+    });
+    const d = await res.json();
+    if (res.ok) {
+      $('nuName').value = ''; $('nuPass').value = ''; $('nuChs').value = '';
+      toast('Compte client créé ✓');
+      loadAdminUsers();
+      refresh();
+    } else toast(d.error || 'Erreur');
+  };
+
   async function refresh() {
     const res = await fetch(`/api/state?channel=${encodeURIComponent(currentChannel)}`);
+    if (res.status === 401) {
+      $('loginScreen').classList.remove('hidden');
+      return;
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast(err.error || 'Erreur');
+      return;
+    }
     appData = await res.json();
+    if (appData.user) applyRoleUi(appData.user);
     const st = appData.state;
     const sel = $('channelSelect');
-    if (Array.isArray(appData.channels)) {
+    if (Array.isArray(appData.channels) && appData.channels.length) {
+      if (!appData.channels.includes(currentChannel)) currentChannel = appData.channels[0];
       sel.innerHTML = appData.channels.map(c => `<option value="${c}">${c}</option>`).join('');
       sel.value = currentChannel;
     }
-    const usedGb = (st.storageUsedBytes / (1024 ** 3)).toFixed(2);
-    $('storageChip').textContent = `${usedGb} / 80 GB NVMe`;
+
+    const usedBytes = appData.user?.role === 'admin' ? st.storageUsedBytes : (appData.userStorageBytes || 0);
+    const quotaGb = appData.user?.role === 'admin' ? 80 : (appData.user?.quotaGb || 20);
+    const usedGb = (usedBytes / (1024 ** 3)).toFixed(2);
+    $('storageChip').textContent = `${usedGb} / ${quotaGb} Go`;
     $('jobChip').textContent = appData.activeJob ? `EN COURS : ${appData.activeJob}` : 'PRÊT';
     $('jobChip').style.color = appData.activeJob ? 'var(--amber)' : 'var(--ok)';
-    updateMetricsHud(appData.metrics);
+    if (appData.user?.role === 'admin') updateMetricsHud(appData.metrics);
+
+    // Update Account View
+    if (appData.user) {
+      $('accUser').textContent = appData.user.username;
+      $('accRole').textContent = appData.user.role.toUpperCase();
+      $('accChannels').textContent = (appData.channels || []).join(', ');
+      $('accQuotaTxt').textContent = `${usedGb} / ${quotaGb} Go`;
+      $('accQuotaBar').style.width = `${Math.min(100, Math.round((Number(usedGb) / quotaGb) * 100))}%`;
+    }
 
     if (!playlistItems.length && st.playlist && st.playlist.items) {
       playlistItems = [...st.playlist.items];
@@ -1537,21 +1722,69 @@
     updateCanvasLabel();
   }
 
+  function connectSse() {
+    if (sseSource) sseSource.close();
+    sseSource = new EventSource('/api/events');
+    sseSource.addEventListener('init', e => {
+      const d = JSON.parse(e.data);
+      $('consoleBox').innerHTML = '';
+      (d.recentLogs || []).forEach(l => appendLog(l.ts, l.data.level, l.data.msg));
+      if (!d.recentLogs || !d.recentLogs.length) appendLog(new Date().toISOString().slice(11, 19), 'ok', 'StreamKit Studio v4.0 prêt.');
+    });
+    sseSource.addEventListener('log', e => { const l = JSON.parse(e.data); appendLog(l.ts, l.data.level, l.data.msg); });
+    sseSource.addEventListener('refresh', () => refresh());
+    sseSource.addEventListener('job', () => refresh());
+  }
+
   setInterval(() => {
-    fetch('/api/metrics').then(r => r.json()).then(updateMetricsHud).catch(() => {});
+    if (currentUser && currentUser.role === 'admin') {
+      fetch('/api/metrics').then(r => r.ok ? r.json() : null).then(m => m && updateMetricsHud(m)).catch(() => {});
+    }
   }, 20000);
 
-  const es = new EventSource('/api/events');
-  es.addEventListener('init', e => {
-    const d = JSON.parse(e.data);
-    (d.recentLogs || []).forEach(l => appendLog(l.ts, l.data.level, l.data.msg));
-    if (!d.recentLogs || !d.recentLogs.length) appendLog(new Date().toISOString().slice(11, 19), 'ok', 'StreamKit Studio v3.0 prêt — 0 €/mois sur votre VPS KVM 2.');
-  });
-  es.addEventListener('log', e => { const l = JSON.parse(e.data); appendLog(l.ts, l.data.level, l.data.msg); });
-  es.addEventListener('refresh', () => refresh());
-  es.addEventListener('job', () => refresh());
+  // Auth Bootstrap, Login & Logout
+  $('loginForm').onsubmit = async e => {
+    e.preventDefault();
+    $('loginErr').classList.add('hidden');
+    const res = await fetch('/api/auth/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: $('loginUser').value.trim(), password: $('loginPass').value }),
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      $('loginErr').textContent = d.error || 'Échec de connexion';
+      $('loginErr').classList.remove('hidden');
+      return;
+    }
+    $('loginPass').value = '';
+    $('loginScreen').classList.add('hidden');
+    applyRoleUi(d.user);
+    currentChannel = (d.user.channels && d.user.channels[0] !== '*') ? d.user.channels[0] : 'ch1';
+    playlistItems = [];
+    switchView('wizard');
+    connectSse();
+    refresh();
+  };
 
-  refresh();
+  $('btnLogout').onclick = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    if (sseSource) { sseSource.close(); sseSource = null; }
+    currentUser = null;
+    $('loginScreen').classList.remove('hidden');
+  };
+
+  (async function bootstrapAuth() {
+    const res = await fetch('/api/auth/me');
+    const d = await res.json();
+    if (!d.authenticated) {
+      $('loginScreen').classList.remove('hidden');
+      return;
+    }
+    applyRoleUi(d.user);
+    currentChannel = (d.user.channels && d.user.channels[0] !== '*') ? d.user.channels[0] : 'ch1';
+    connectSse();
+    refresh();
+  })();
 </script>
 </body>
 </html>
