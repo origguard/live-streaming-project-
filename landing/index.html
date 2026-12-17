@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>StreamKit v2.2 — Diffusion Live 24/7 Zero-Transcode pour VPS KVM 2</title>
+  <title>StreamKit v2.2 &amp; Studio v4.0 — Diffusion Live 24/7 Zero-Transcode pour VPS KVM 2</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
@@ -345,8 +345,21 @@
     }
     .footer-inner { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; }
 
+    /* STUDIO ROLES */
+    .role-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .role-card {
+      background: var(--bg-elev); border: 1px solid var(--border-strong);
+      border-radius: 16px; padding: 26px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .role-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .role-head h3 { font-family: var(--font-display); font-size: 1.2rem; }
+    .role-list { list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 0.88rem; color: var(--muted); }
+    .role-list li { display: flex; gap: 10px; align-items: flex-start; }
+    .role-list li::before { content: "✓"; color: var(--ok); font-family: var(--font-mono); font-weight: 700; }
+    .role-list li strong { color: var(--text); }
+
     @media (max-width: 960px) {
-      .hero-grid, .calc-wrap { grid-template-columns: 1fr; }
+      .hero-grid, .calc-wrap, .role-grid { grid-template-columns: 1fr; }
       .pipeline-grid { grid-template-columns: repeat(2, 1fr); }
       .feat-grid { grid-template-columns: repeat(2, 1fr); }
       .proof-strip { grid-template-columns: repeat(2, 1fr); }
@@ -364,11 +377,12 @@
     <a href="#" class="brand">
       <span class="brand-dot"></span>
       <span>StreamKit</span>
-      <span class="brand-tag">v2.2 · 75/75 CI</span>
+      <span class="brand-tag">Studio v4.0 · 75/75 CI</span>
     </a>
     <div class="nav-links">
       <a href="#simulateur">Simulateur KVM 2</a>
       <a href="#pipeline">Architecture</a>
+      <a href="#studio">Studio v4.0</a>
       <a href="#fonctionnalites">Fonctionnalités</a>
       <a href="#deployer">Déployer</a>
     </div>
@@ -384,11 +398,11 @@
     <div>
       <div class="tally-pill">
         <span class="led"></span>
-        <span>ON AIR · ZERO-TRANSCODE · HOSTINGER KVM 2 READY</span>
+        <span>ON AIR · STUDIO v4.0 MULTI-TENANT · HOSTINGER KVM 2 READY</span>
       </div>
       <h1>Diffusez en boucle 24/7 sur <span class="accent-grad">YouTube &amp; Facebook</span>. Sans GPU. Sans OBS.</h1>
       <p class="hero-sub">
-        Encodez vos vidéos <strong>une seule fois</strong> (loudness 2 passes −16,0 LUFS, logo &amp; bandeau incrustés), puis diffusez à l'infini en <strong>stream-copy (<code>-c copy</code>)</strong> via une boucle <code>loop.ts</code> à couture unique — moins de <strong>5 % CPU</strong> sur un VPS à 2 vCPU.
+        Pilotez vos lives depuis la régie web HTTPS <strong>StreamKit Studio v4.0</strong> (séparation <strong>Admin VPS / Créateur</strong>, prévisualisation HTML5 <code>16:9</code>/<code>9:16</code>, clone Shorts 1-clic) : encodez une seule fois à <strong>−16,0 LUFS</strong> puis diffusez en <strong><code>-c copy</code></strong> via <code>loop.ts</code> à moins de <strong>5 % CPU</strong>.
       </p>
       <div class="hero-actions">
         <a href="#deployer" class="btn btn-primary">
@@ -582,9 +596,47 @@
   </div>
 </section>
 
+<section id="studio">
+  <div class="container">
+    <div class="sec-eyebrow">StreamKit Studio v4.0 · Régie Web HTTPS</div>
+    <h2 class="sec-title">Séparation stricte Espace Créateur &amp; Console Admin VPS</h2>
+    <p class="sec-desc">Interface web Node.js ESM autonome (0 dépendance NPM) protégée par authentification native <code>scrypt</code> + cookies <code>HttpOnly; SameSite=Strict</code> et contrôle RBAC strict (<code>401</code>/<code>403</code>).</p>
+
+    <div class="role-grid">
+      <div class="role-card">
+        <div class="role-head">
+          <h3>Espace Créateur (Utilisateur)</h3>
+          <span class="status-badge">ROLE: USER</span>
+        </div>
+        <ul class="role-list">
+          <li><span><strong>Wizard 3 étapes &amp; Médiathèque :</strong> upload streaming, import URL (<code>yt-dlp</code> + cookies) et conversion directe Google Drive / Dropbox.</span></li>
+          <li><span><strong>Prévisualisation HTML5 &amp; Canvas WYSIWYG :</strong> lecture directe <code>HTTP 206 Range</code> et aperçu <code>16:9</code> / <code>9:16</code> avec logo PNG et bandeau texte.</span></li>
+          <li><span><strong>Vue Lives &amp; Historique :</strong> état <code>systemd</code> en direct, vidéos diffusées avec lecture <code>▶</code> et <strong>Stream Keys dédiées</strong> masquées (<code>chmod 600</code>, garde anti-Stream URL).</span></li>
+          <li><span><strong>Jingle 3 s &amp; Cycle VOD 11h50 :</strong> générateur FFmpeg de transition entre vidéos et option YouTube <code>LIMIT=42600</code> pour archiver chaque VOD sous 12 h.</span></li>
+          <li><span><strong>Isolation multi-tenant :</strong> accès limité à ses propres canaux, clés et quota disque (<code>413</code>), sans exposition des métriques serveur.</span></li>
+        </ul>
+      </div>
+
+      <div class="role-card">
+        <div class="role-head">
+          <h3>Console Admin VPS (Opérateur)</h3>
+          <span class="status-badge warn">ROLE: ADMIN</span>
+        </div>
+        <ul class="role-list">
+          <li><span><strong>HUD Télémétrie VPS temps réel :</strong> CPU, RAM, disque NVMe, compteur mensuel <code>vnstat</code> (8 To/mois) et uptime exact des services <code>systemd</code>.</span></li>
+          <li><span><strong>Gestion Multi-Tenant :</strong> création des comptes clients, réinitialisation de mots de passe et attribution de quotas disque par utilisateur.</span></li>
+          <li><span><strong>Multi-Canaux &amp; Clone Shorts <code>9:16</code> :</strong> création de canaux <code>ch1</code>, <code>ch2</code>… et clonage 1-clic en flux vertical <code>9:16</code> (<code>crop=ih*9/16:ih</code>) pour YouTube Shorts.</span></li>
+          <li><span><strong>Watchdog UI &amp; Backup 1-clic :</strong> réglages Telegram / <code>HEARTBEAT_URL</code> + test d'envoi instantané, et téléchargement complet d'archive <code>.tar.gz</code>.</span></li>
+          <li><span><strong>Console SSE temps réel :</strong> suivi en direct des normalisations, pré-muxages <code>loop.ts</code> et démarrages de flux réservé à l'administrateur.</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section id="fonctionnalites">
   <div class="container">
-    <div class="sec-eyebrow">Durcissement v2.2</div>
+    <div class="sec-eyebrow">Durcissement Moteur v2.2 &amp; Studio v4.0</div>
     <h2 class="sec-title">Conçu pour tourner des mois sans intervention</h2>
     <p class="sec-desc">Chaque correctif issu de la revue d'architecture est couvert par la suite de tests automatisés exécutée sur Ubuntu via GitHub Actions.</p>
 
@@ -607,8 +659,8 @@
         <div class="feat-icon">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
         </div>
-        <h3>Sécurité &amp; Backup chiffré</h3>
-        <p>Clés <code>chmod 600</code> invisibles pour l'utilisateur <code>stream</code>, <code>ProtectProc=invisible</code>, zéro port entrant ouvert et <code>streamctl backup --encrypt</code> (<code>age</code>/<code>gpg</code>).</p>
+        <h3>Sécurité, RBAC &amp; Backup chiffré</h3>
+        <p>Auth native <code>scrypt</code> + cookies <code>HttpOnly</code>, séparation Admin/Client, clés <code>chmod 600</code>, <code>ProtectProc=invisible</code>, zéro port entrant inutile et <code>streamctl backup --encrypt</code> (<code>age</code>/<code>gpg</code>).</p>
       </div>
       <div class="feat-card">
         <div class="feat-icon">
@@ -647,6 +699,7 @@
           <button class="tab-btn active" data-tab="install" type="button">1. Installation VPS</button>
           <button class="tab-btn" data-tab="branding" type="button">2. Vidéos &amp; Habillage S2</button>
           <button class="tab-btn" data-tab="ops" type="button">3. Exploitation streamctl</button>
+          <button class="tab-btn" data-tab="studio" type="button">4. Studio v4.0 (HTTPS)</button>
         </div>
         <button class="copy-btn" id="copyBtn" type="button">Copier</button>
       </div>
@@ -657,7 +710,7 @@
       <div><div class="proof-num">75 / 75</div><div class="proof-lbl">Tests automatisés CI</div></div>
       <div><div class="proof-num">0 Erreur</div><div class="proof-lbl">ShellCheck Ubuntu</div></div>
       <div><div class="proof-num">100 % LF</div><div class="proof-lbl">Zéro piège CRLF</div></div>
-      <div><div class="proof-num">0 € / mois</div><div class="proof-lbl">Licence &amp; SaaS</div></div>
+      <div><div class="proof-num">0 € / mois</div><div class="proof-lbl">Abonnement SaaS tiers</div></div>
       <div><div class="proof-num">1 Couture</div><div class="proof-lbl">Boucle loop.ts sans dérive</div></div>
     </div>
   </div>
@@ -665,8 +718,11 @@
 
 <footer>
   <div class="container footer-inner">
-    <div><strong>StreamKit v2.2</strong> · G0D-PRÆTOR Ultimate · Conçu pour VPS Hostinger KVM 2</div>
-    <div>
+    <div><strong>StreamKit v2.2 · Studio v4.0</strong> · G0D-PRÆTOR Ultimate · Propriétaire — Tous droits réservés (OrigGuard)</div>
+    <div style="display:flex; gap:18px; flex-wrap:wrap;">
+      <a href="https://github.com/origguard/live-streaming-project-/blob/main/LICENSE" target="_blank" rel="noopener" style="color:var(--muted);">
+        Licence (Non Open-Source)
+      </a>
       <a href="https://github.com/origguard/live-streaming-project-" target="_blank" rel="noopener" style="color:var(--cyan);">
         github.com/origguard/live-streaming-project-
       </a>
@@ -813,7 +869,16 @@ streamctl on ch1
 streamctl restart ch1
 
 # Sauvegarde chiffrée (age / gpg) des clés, horaires, playlists et logos
-streamctl backup --encrypt /root/backups`
+streamctl backup --encrypt /root/backups`,
+
+    studio: `# 1. Déployer StreamKit Studio v4.0 sur le VPS (écoute locale 127.0.0.1:4174)
+cp -r /root/live-streaming-project/studio /opt/stream/studio
+install -m 644 /root/live-streaming-project/studio/stream-studio.service /etc/systemd/system/stream-studio.service
+systemctl daemon-reload && systemctl enable --now stream-studio
+
+# 2. Exposer en HTTPS autonome (Nginx + Certbot sur IP_DU_VPS.sslip.io ou votre domaine)
+#    ou accéder localement via tunnel SSH :
+ssh -N -L 4174:127.0.0.1:4174 root@IP_DU_VPS`
   };
 
   let currentTab = 'install';
