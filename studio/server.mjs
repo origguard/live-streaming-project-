@@ -243,7 +243,21 @@ function checkAuth(req) {
   return req.headers.authorization === `Bearer ${STUDIO_TOKEN}` || req.headers['x-studio-token'] === STUDIO_TOKEN;
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.mkv': 'video/x-matroska',
+  '.ts': 'video/mp2t',
+  '.avi': 'video/x-msvideo',
+  '.flv': 'video/x-flv',
+};
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -271,6 +285,48 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  // Stream video file with HTTP Range support (206 Partial Content) for instant preview & seeking
+  if (pathname === '/api/media' && req.method === 'GET') {
+    const ch = url.searchParams.get('channel') || 'ch1';
+    const bucket = url.searchParams.get('bucket') || '';
+    const name = path.basename(url.searchParams.get('name') || '');
+    const ext = path.extname(name).toLowerCase();
+    if (!CH_RE.test(ch) || !['incoming', 'library'].includes(bucket) || !ALLOWED_EXT.has(ext)) {
+      res.writeHead(400); return res.end('Paramètres invalides');
+    }
+    const baseDir = path.join(STREAM_DIR, 'channels', ch, bucket);
+    const fullPath = path.join(baseDir, name);
+    if (!fullPath.startsWith(baseDir) || !fs.existsSync(fullPath)) {
+      res.writeHead(404); return res.end('Vidéo introuvable');
+    }
+    const stat = fs.statSync(fullPath);
+    const total = stat.size;
+    const ctype = MIME[ext] || 'application/octet-stream';
+    const range = req.headers.range;
+    if (range) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (!m) { res.writeHead(416, { 'Content-Range': `bytes */${total}` }); return res.end(); }
+      const start = m[1] ? parseInt(m[1], 10) : 0;
+      const end = m[2] ? Math.min(parseInt(m[2], 10), total - 1) : Math.min(start + 2 * 1024 * 1024 - 1, total - 1);
+      if (start >= total || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${total}` }); return res.end(); }
+      res.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${total}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': end - start + 1,
+        'Content-Type': ctype,
+        'Cache-Control': 'no-store',
+      });
+      return fs.createReadStream(fullPath, { start, end }).pipe(res);
+    }
+    res.writeHead(200, {
+      'Accept-Ranges': 'bytes',
+      'Content-Length': total,
+      'Content-Type': ctype,
+      'Cache-Control': 'no-store',
+    });
+    return fs.createReadStream(fullPath).pipe(res);
+  }
+
   // Serve channel logo for canvas preview
   if (pathname === '/api/logo' && req.method === 'GET') {
     const ch = url.searchParams.get('channel') || 'ch1';
@@ -290,6 +346,9 @@ const server = http.createServer(async (req, res) => {
       const name = String(b.name || `${platform.toUpperCase()} Stream`).trim().slice(0, 60);
       const customUrl = platform === 'custom' ? String(b.customUrl || '').trim() : '';
       if (!streamKey) return sendJson(res, 400, { error: 'La clé de flux est obligatoire' });
+      if (platform !== 'custom' && /^rtmps?:\/\//i.test(streamKey) && /\/(live2|rtmp|app)\/?$/i.test(streamKey)) {
+        return sendJson(res, 400, { error: 'Vous avez collé la Stream URL au lieu de la Stream Key (ex: xxxx-xxxx-xxxx-xxxx).' });
+      }
       const keys = readVault();
       if (b.id) {
         const idx = keys.findIndex(k => k.id === b.id);

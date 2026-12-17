@@ -190,16 +190,27 @@
     }
     .stage-frame.horiz { width: 100%; max-width: 620px; aspect-ratio: 16 / 9; }
     .stage-frame.vert { height: 420px; aspect-ratio: 9 / 16; }
+    .stage-video { width: 100%; height: 100%; object-fit: contain; background: #000; display: none; }
     .stage-placeholder { text-align: center; padding: 18px; color: var(--muted); font-size: 0.82rem; }
     .stage-logo {
       position: absolute; top: 14px; right: 14px; height: 11%; max-width: 28%;
-      object-fit: contain; display: none; pointer-events: none;
+      object-fit: contain; display: none; pointer-events: none; z-index: 3;
     }
     .stage-banner {
-      position: absolute; bottom: 14px; left: 14px; padding: 6px 12px; border-radius: 4px;
-      background: rgba(0, 0, 0, 0.6); color: #fff; font-family: var(--font-sans);
-      font-weight: 700; font-size: 0.85rem; display: none;
+      position: absolute; bottom: 48px; left: 14px; padding: 6px 12px; border-radius: 4px;
+      background: rgba(0, 0, 0, 0.65); color: #fff; font-family: var(--font-sans);
+      font-weight: 700; font-size: 0.85rem; display: none; z-index: 3; pointer-events: none;
     }
+    .canvas-controls {
+      width: 100%; max-width: 620px; margin-top: 12px; display: flex; align-items: center; gap: 10px;
+    }
+    .canvas-controls select {
+      flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-hi);
+      background: var(--surface); color: var(--text); font-family: var(--font-mono); font-size: 0.78rem; outline: none;
+    }
+    .preview-modal { max-width: 780px; }
+    .icon-btn.play { color: #38bdf8; border-color: rgba(56, 189, 248, 0.4); }
+    .icon-btn.play:hover { background: rgba(56, 189, 248, 0.14); border-color: #38bdf8; }
 
     /* RIGHT BUILDER SIDEBAR */
     .builder-side {
@@ -443,12 +454,19 @@
             </div>
 
             <div class="stage-frame horiz" id="stageFrame">
-              <div class="stage-placeholder">
+              <video id="stageVideo" class="stage-video" controls playsinline loop preload="metadata"></video>
+              <div class="stage-placeholder" id="stagePlaceholder">
                 <div style="font-family:var(--font-display); font-size:1.1rem; color:#fff; margin-bottom:4px;">Aperçu Stream Canvas</div>
-                <div id="stageInfo">24/7 Video Loop · Loudnorm −16.0 LUFS</div>
+                <div id="stageInfo">Ajoutez une vidéo à l'étape 2 pour la prévisualiser ici</div>
               </div>
               <img id="stageLogo" class="stage-logo" alt="Logo preview" />
               <div id="stageBanner" class="stage-banner"></div>
+            </div>
+            <div class="canvas-controls">
+              <select id="previewSelect" aria-label="Vidéo à prévisualiser">
+                <option value="">Aucune vidéo dans le canal</option>
+              </select>
+              <button type="button" class="btn btn-outline btn-sm" id="btnStageModal">Agrandir ⛶</button>
             </div>
           </div>
 
@@ -576,6 +594,18 @@
   </div>
 </div>
 
+<!-- VIDEO PREVIEW MODAL -->
+<div class="modal-bg" id="previewModalBg">
+  <div class="modal preview-modal">
+    <div class="modal-head">
+      <h3 id="previewModalTitle" style="font-family:var(--font-display); font-size:1.05rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Prévisualisation vidéo</h3>
+      <button type="button" class="icon-btn" onclick="closePreviewModal()">✕</button>
+    </div>
+    <video id="modalVideo" controls playsinline style="width:100%; max-height:68vh; border-radius:10px; background:#000;"></video>
+    <div style="margin-top:10px; font-size:0.78rem; color:var(--muted);" id="previewModalMeta"></div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -630,6 +660,8 @@
     $('btnPrev').disabled = currentStep === 1;
     $('btnNext').classList.toggle('hidden', currentStep === 3);
     $('btnStartLive').classList.toggle('hidden', currentStep !== 3);
+    if (currentStep === 3) syncStagePreview();
+    else $('stageVideo').pause();
   }
   window.goStep = goStep;
   window.selectTypeAndGo = (type) => {
@@ -787,6 +819,81 @@
     toast(res.ok ? `Pipeline lancé (${d.destinations} destination(s)) ✓` : (d.error || 'Erreur'));
   };
 
+  function mediaUrl(item) {
+    return `/api/media?channel=ch1&bucket=${encodeURIComponent(item.bucket)}&name=${encodeURIComponent(item.name)}`;
+  }
+  function findMediaByName(name) {
+    const media = appData.state.media || [];
+    return media.find(m => m.name === name && m.ready) || media.find(m => m.name === name) || null;
+  }
+  function openPreviewModal(name) {
+    const item = findMediaByName(name);
+    if (!item) { toast('Vidéo introuvable'); return; }
+    $('previewModalTitle').textContent = `Prévisualisation : ${item.name}`;
+    $('previewModalMeta').textContent = `Source : ${item.bucket}/ · ${fmtSize(item.size)} · ${item.ready ? 'Normalisée (-16.0 LUFS, 30 fps)' : 'Fichier brut en attente de normalisation'}`;
+    const v = $('modalVideo');
+    v.src = mediaUrl(item);
+    $('previewModalBg').classList.add('show');
+    v.play().catch(() => {});
+  }
+  function closePreviewModal() {
+    const v = $('modalVideo');
+    v.pause();
+    v.removeAttribute('src');
+    v.load();
+    $('previewModalBg').classList.remove('show');
+  }
+  window.closePreviewModal = closePreviewModal;
+  $('previewModalBg').addEventListener('click', e => { if (e.target === $('previewModalBg')) closePreviewModal(); });
+
+  let currentStageUrl = '';
+  function syncStagePreview() {
+    const media = appData.state.media || [];
+    // Prioritize playlist order, then remaining library/incoming files
+    const ordered = [];
+    const seen = new Set();
+    for (const name of playlistItems) {
+      const m = findMediaByName(name);
+      if (m && !seen.has(m.name)) { ordered.push(m); seen.add(m.name); }
+    }
+    for (const m of media) {
+      if (!seen.has(m.name)) { ordered.push(m); seen.add(m.name); }
+    }
+    const sel = $('previewSelect');
+    const prevVal = sel.value;
+    if (!ordered.length) {
+      sel.innerHTML = '<option value="">Aucune vidéo dans le canal</option>';
+      $('stageVideo').pause();
+      $('stageVideo').style.display = 'none';
+      $('stagePlaceholder').style.display = 'block';
+      currentStageUrl = '';
+      return;
+    }
+    sel.innerHTML = ordered.map(m => `<option value="${m.bucket}:${m.name}">${m.name} (${m.ready ? 'prête' : 'incoming'})</option>`).join('');
+    if (prevVal && Array.from(sel.options).some(o => o.value === prevVal)) sel.value = prevVal;
+    const [bucket, ...rest] = sel.value.split(':');
+    const name = rest.join(':');
+    const item = ordered.find(m => m.bucket === bucket && m.name === name) || ordered[0];
+    const url = mediaUrl(item);
+    $('stagePlaceholder').style.display = 'none';
+    $('stageVideo').style.display = 'block';
+    if (currentStageUrl !== url) {
+      currentStageUrl = url;
+      $('stageVideo').src = url;
+    }
+  }
+  $('previewSelect').onchange = () => {
+    syncStagePreview();
+    $('stageVideo').play().catch(() => {});
+  };
+  $('btnStageModal').onclick = () => {
+    const v = $('previewSelect').value;
+    if (!v) { toast('Aucune vidéo à agrandir'); return; }
+    const name = v.split(':').slice(1).join(':');
+    $('stageVideo').pause();
+    openPreviewModal(name);
+  };
+
   // Renderers
   function renderMedia() {
     const qL = $('searchLib').value.toLowerCase();
@@ -802,8 +909,9 @@
       for (const m of filteredLib) {
         const row = document.createElement('div');
         row.className = 'media-row';
-        row.innerHTML = `<div><div class="media-name"></div><div class="media-meta">${fmtSize(m.size)} · ${m.ready ? 'normalisée' : 'incoming'}</div></div><div class="row-actions"><button class="icon-btn add" type="button">+ Playlist</button><button class="icon-btn del" type="button">✕</button></div>`;
+        row.innerHTML = `<div><div class="media-name"></div><div class="media-meta">${fmtSize(m.size)} · ${m.ready ? 'normalisée' : 'incoming'}</div></div><div class="row-actions"><button class="icon-btn play" type="button" title="Prévisualiser">▶</button><button class="icon-btn add" type="button">+ Playlist</button><button class="icon-btn del" type="button">✕</button></div>`;
         row.querySelector('.media-name').textContent = m.name;
+        row.querySelector('.play').onclick = () => openPreviewModal(m.name);
         row.querySelector('.add').onclick = () => { if (!playlistItems.includes(m.name)) { playlistItems.push(m.name); savePlaylist(); renderMedia(); } };
         row.querySelector('.del').onclick = async () => {
           await fetch(`/api/file?channel=ch1&bucket=${m.bucket}&name=${encodeURIComponent(m.name)}`, { method: 'DELETE' });
@@ -823,8 +931,9 @@
       filteredPl.forEach((name, idx) => {
         const row = document.createElement('div');
         row.className = 'media-row';
-        row.innerHTML = `<div class="media-name">${idx + 1}. </div><div class="row-actions"><button class="icon-btn up" type="button">↑</button><button class="icon-btn dn" type="button">↓</button><button class="icon-btn del" type="button">✕</button></div>`;
+        row.innerHTML = `<div class="media-name">${idx + 1}. </div><div class="row-actions"><button class="icon-btn play" type="button" title="Prévisualiser">▶</button><button class="icon-btn up" type="button">↑</button><button class="icon-btn dn" type="button">↓</button><button class="icon-btn del" type="button">✕</button></div>`;
         row.querySelector('.media-name').appendChild(document.createTextNode(name));
+        row.querySelector('.play').onclick = () => openPreviewModal(name);
         row.querySelector('.up').onclick = () => { if (idx > 0) { [playlistItems[idx - 1], playlistItems[idx]] = [playlistItems[idx], playlistItems[idx - 1]]; savePlaylist(); renderMedia(); } };
         row.querySelector('.dn').onclick = () => { if (idx < playlistItems.length - 1) { [playlistItems[idx + 1], playlistItems[idx]] = [playlistItems[idx], playlistItems[idx + 1]]; savePlaylist(); renderMedia(); } };
         row.querySelector('.del').onclick = () => { playlistItems.splice(idx, 1); savePlaylist(); renderMedia(); };
@@ -897,6 +1006,7 @@
     }
     renderMedia();
     renderKeys();
+    syncStagePreview();
     updateCanvasLabel();
   }
 
