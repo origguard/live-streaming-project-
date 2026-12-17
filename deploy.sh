@@ -113,7 +113,44 @@ if [ "$ENABLE_HTTPS" = "true" ]; then
   systemctl disable --now caddy 2>/dev/null || true
   apt-get install -y -qq nginx certbot python3-certbot-nginx >/dev/null
 
-  cat > /etc/nginx/sites-available/stream-studio <<NGINX_EOF
+  CERT_FULL="/etc/letsencrypt/live/${DOMAIN}/fullchain.pem"
+  CERT_KEY="/etc/letsencrypt/live/${DOMAIN}/privkey.pem"
+
+  if [ -f "$CERT_FULL" ] && [ -f "$CERT_KEY" ]; then
+    cat > /etc/nginx/sites-available/stream-studio <<NGINX_SSL_EOF
+server {
+    listen 80;
+    server_name ${DOMAIN};
+    return 301 https://\$host\$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name ${DOMAIN};
+
+    ssl_certificate ${CERT_FULL};
+    ssl_certificate_key ${CERT_KEY};
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    client_max_body_size 10G;
+    proxy_request_buffering off;
+
+    location / {
+        proxy_pass http://127.0.0.1:4174;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+    }
+}
+NGINX_SSL_EOF
+    ln -sf /etc/nginx/sites-available/stream-studio /etc/nginx/sites-enabled/stream-studio
+    nginx -t && systemctl reload nginx
+  else
+    cat > /etc/nginx/sites-available/stream-studio <<NGINX_EOF
 server {
     listen 80;
     server_name ${DOMAIN};
@@ -133,10 +170,9 @@ server {
     }
 }
 NGINX_EOF
-  ln -sf /etc/nginx/sites-available/stream-studio /etc/nginx/sites-enabled/stream-studio
-  nginx -t && systemctl reload nginx
+    ln -sf /etc/nginx/sites-available/stream-studio /etc/nginx/sites-enabled/stream-studio
+    nginx -t && systemctl reload nginx
 
-  if [ ! -f "/etc/letsencrypt/live/${DOMAIN}/fullchain.pem" ]; then
     CERT_ARGS=(--nginx -d "$DOMAIN" --non-interactive --agree-tos --redirect)
     if [ -n "$EMAIL" ]; then
       CERT_ARGS+=(--email "$EMAIL")
